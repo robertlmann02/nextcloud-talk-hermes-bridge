@@ -18,6 +18,10 @@ It receives signed Nextcloud Talk bot webhook events, runs `hermes chat -q` with
 - Handles Talk file-share and voice-message webhook shapes that arrive as non-Note JSON Create events.
 - Optionally transcribes Talk voice/audio shares when the bridge host has local Nextcloud file access, ffmpeg, and whisper.cpp available.
 - Resolves Talk image shares into a local readable cache and instructs Hermes to call `vision_analyze`, so assistants can inspect uploaded pictures without asking the user to re-upload them elsewhere.
+- Reads uploaded PDFs through configured safe file access, with bounded text extraction and an honest fallback for scanned/unavailable documents.
+- Supports opt-in trusted-origin image/audio/PDF downloads and administrator-scoped SSH filename search; both remain disabled until explicitly configured.
+- Preserves bounded inbound reply/thread context, handles typed reaction/participant events without accidental model work, and supports fail-closed reaction approvals bound to the actual prompt and requesting actor.
+- Suppresses stale bridge context on greetings and fresh tasks while retaining explicit follow-ups and room-isolated memory retrieval.
 - Supports Hermes profiles, skills, toolsets, and source labels.
 - Supports long-running jobs with background wait + heartbeat messages.
 - Uses only Python standard library at runtime.
@@ -142,7 +146,7 @@ The bridge handles:
 - `TALK_RECEIVED_REACTION`: optional emoji reaction, recommended `👀`, that the bridge adds to an inbound Talk message before Hermes starts working. Reaction failures are logged but never block the final reply or background heartbeat messages.
 - `HERMES_YOLO`: `1` enables non-interactive tool execution. Set to `0` if you want a safer/default Hermes mode.
 - `TALK_BRIDGE_SOFT_TIMEOUT`: seconds before the bridge posts a “still working” notice and keeps waiting. Recommended production default: `180`.
-- `TALK_BRIDGE_HARD_TIMEOUT`: maximum runtime before stopping the Hermes process. Recommended production default: `3600`.
+- `TALK_BRIDGE_HARD_TIMEOUT`: maximum runtime before stopping the Hermes process. Default: `86400` (24 hours). Set a smaller ceiling, such as `3600`, for lower-cost unattended workloads. This is a request ceiling, not a promise to bypass provider, individual-tool, inactivity, or agent-turn limits.
 - `TALK_BRIDGE_BACKGROUND_HEARTBEAT`: seconds between long-running background heartbeat messages. Recommended production default: `180`.
 - `TALK_CONTEXT_DIR`: where room context JSONL files are stored. The generated context packet includes a priority rule: newest user message first, room state lower priority, and source/session/git history for “what was there before” requests.
 - `TALK_CONTEXT_INCLUDE_HISTORY`: optional `1`/`0` override for inlining bridge-managed recent Talk turns into each Hermes `-q` payload. Defaults to `1` for one-shot sessions and `0` when `TALK_HERMES_RESUME_SESSION`, `HERMES_RESUME_SESSION`, or `HERMES_SESSION_ID` is set, because Hermes resume already replays session history.
@@ -153,6 +157,14 @@ The bridge handles:
 - `TALK_MEMORY_RETRIEVAL_SCOPE`: `room` by default. Room mode keeps raw indexed Talk messages limited to the current room/session while still allowing durable namespace memories and representation cards. Set to `workspace` only for deliberate cross-room diagnostics.
 - `TALK_APPROVAL_PROMPTS`: optional approval broker. Set to `1` to relay Hermes protected-action prompts into the same Talk room. Approval replies supported: `/approve once`, `/approve session`, `/approve always`, `/deny`, plus simple yes/no aliases. When enabled, the bridge omits `--yolo` so Hermes can request approvals.
 - `TALK_APPROVAL_TIMEOUT`: approval wait timeout in seconds, default `300`; timeout denies fail-closed.
+- `TALK_APPROVAL_ADMIN_ACTORS`: optional exact raw actor-ID allowlist for reaction approval controls; the originating actor is otherwise required. Text approvals retain the documented same-room authorization model.
+- `TALK_EVENT_NOTIFICATIONS`: `0` by default; optional deterministic notices for supported typed reaction/participant events, never an instruction to start Hermes.
+
+Detailed configuration, security boundaries, and limitations:
+
+- [Reply context, typed events, reaction approvals, and command help](docs/talk-events.md)
+- [PDF reading, trusted downloads, and SSH metadata search](docs/media-backends.md)
+- [Fresh-topic context and local-memory retrieval](docs/context-isolation.md)
 
 Optional Nextcloud AI/document context settings:
 
@@ -240,6 +252,41 @@ Skills changed: created field-service-workflow; patched custom-linux-live-build
 ```
 
 If no skill is created, Hermes should say so when the user specifically asked for a skill. Keep `HERMES_YOLO` and broad toolsets limited to trusted private assistants, because skill tools can write durable procedure files under the selected Hermes profile.
+
+## Long requests and specialist teams
+
+The bridge defaults to a 24-hour request ceiling, a first background notice after
+3 minutes, and progress reminders every 3 minutes. Existing deployments that
+explicitly set `TALK_BRIDGE_HARD_TIMEOUT` keep that value; update the environment
+and restart the bridge to opt into a different ceiling. Provider errors, individual
+tool timeouts, inactivity limits, and `HERMES_MAX_TURNS` remain independent limits.
+Approvals still deny after `TALK_APPROVAL_TIMEOUT`; a long task must not silently
+extend an unanswered permission prompt for 24 hours.
+
+The bridge invokes `hermes chat -q`, so Hermes' **one-shot delegation allowance**
+also applies. Current Hermes versions default to two child agents per one-shot
+request, independently of concurrency. A ten-task batch can therefore be rejected
+with `0/2 subagents used`: that means the batch exceeds the allowance, not that
+provider credits are exhausted. For a trusted, explicitly authorized ten-role
+team, configure **only its selected Hermes profile**:
+
+```yaml
+delegation:
+  oneshot_max_children: 10
+  max_concurrent_children: 10
+  max_spawn_depth: 1
+```
+
+Merge these keys into the profile's existing configuration rather than replacing
+the entire file. Keep a finite cap: child agents consume provider tokens and
+resources independently. The bridge does not raise this cap, edit other profiles,
+or disable permission checks automatically. Use only installed skills in
+`HERMES_SKILLS`; the runtime no longer assumes deployment-specific skill names.
+
+Delegated specialists perform bounded assignments and report to their coordinator.
+A roster or completed assignment does **not** create a permanent assistant or a
+separate Talk bot. Independent Talk assistants require their own isolated
+profiles, services, credentials, bot registrations, and room membership.
 
 ## Local SQLite memory service
 

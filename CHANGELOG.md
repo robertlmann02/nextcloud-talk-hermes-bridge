@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.13
+
+- Add bounded inbound reply/thread context, explicitly marked as untrusted quoted data, while preserving outgoing thread support and stable Talk user identity.
+- Recognize structured reaction and participant events without routing them into unrelated commands, memory writes, or model work. Optional deterministic notices remain off by default.
+- Add reaction approvals bound to the actual approval-prompt ID, room, initiating actor or explicit administrator allowlist, expiry, and first-decision-wins rules. Removed reactions never approve; unsupported encodings and missing prompt IDs fail closed. Existing same-room text approval behavior is documented rather than silently broadened.
+- Add deterministic `/features`, `/voice`, `/files`, `/send`, `/report`, and approval help. `/stop` only denies a pending approval; it is not advertised as process cancellation.
+- Suppress stale bridge context for greetings and fresh tasks, preserve explicit follow-ups and room-scoped durable-memory boundaries, and use more selective stopword-filtered local-memory searches. Resumed Hermes history remains an independent source of context.
+- Add bounded uploaded-PDF extraction through safe local/container file resolution, with derived user-ID scoping, text/page/file limits, and honest scanned/unavailable-file fallbacks. Include Poppler and SSH client utilities in the Docker runtime.
+- Add opt-in image/audio/PDF URL downloads with exact origin allowlists, DNS validation/pinning, TLS validation, no redirects/proxies, private-address opt-in, bounded bytes/time, and private random cache files. Harden file copying and audio conversion against traversal, symlinks, special files, and network playlists.
+- Add opt-in SSH metadata-only file search with explicit roots, strict host-key checks, key or environment-only password authentication, quoted queries, and bounded results. No deployment-specific accounts, remote PDF-copy wiring, or secrets are bundled.
+- Align default runtime and example settings to a 24-hour request ceiling, a 3-minute initial notice, and 3-minute progress reminders. Explicit operator overrides, individual-tool limits, turn budgets, and fail-closed approval timeouts remain in force.
+- Document finite profile-scoped specialist-team delegation allowances; no automatic expansion of unrelated profiles or creation of permanent Talk bots. Remove implicit deployment-specific skill preloads and private memory-env aliases.
+- Add regression coverage for fast/background completion, long-request ceilings, failure reporting, transport signatures, PDF event integration, context isolation, and backend security.
+- Reject stale/incomplete App Store payload signature hashes before packaging; unsigned pre-review packages deliberately omit stale signatures. Re-sign final metadata and documentation for release.
+- This App Store update also includes the AppAPI Talk-bot auto-provisioning, stable actor identity, and `/new` context-reset support previously published on GitHub in 1.0.12.
+
 ## 1.0.12
 
 - Make production-safe Talk defaults match the managed bot fleet rollout: 3-minute soft timeout, 60-minute hard timeout, 3-minute background heartbeat, 5-minute fail-closed approval timeout, and a `👀` received/working reaction.

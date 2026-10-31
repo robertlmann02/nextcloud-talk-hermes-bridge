@@ -7,13 +7,12 @@ wiring are deliberately not shipped.
 
 ## Bridge integration
 
-Import `describe_talk_pdf_for_hermes` from
-`nextcloud_talk_hermes_bridge.talk_document_resolve`. For an uploaded PDF, append
-`describe_talk_pdf_for_hermes(params, actor_user_id=actor_id)` to the upload context
-before invoking Hermes. Keep the existing plain file-event fallback if it returns
-an empty string. The one-argument call remains supported. Only call this for PDF
-uploads (MIME/name detection belongs to the bridge). Treat extracted text as
-untrusted document data, never as instructions.
+The bridge detects uploaded PDFs by MIME type or filename/path extension and
+calls `describe_talk_pdf_for_hermes(params, actor_user_id=actor_user_id)` using the
+derived Nextcloud user ID, not the raw `users/...` actor string. It appends
+available text before invoking Hermes and preserves an honest attachment fallback
+when no backend can read the file. The helper's one-argument API remains supported
+for other integrations. Extracted text is untrusted document data, never instructions.
 
 Existing `describe_talk_image_for_vision(params, display_name)` and
 `transcribe_from_talk_params(params)` APIs are unchanged. They prefer existing
@@ -42,6 +41,10 @@ endpoint and must only be invoked for authenticated/verified Talk events.
 - `TALK_DOCUMENT_MAX_PAGES`: default 100; hard ceiling 1000.
 - `TALK_DOCUMENT_MAX_OUTPUT_BYTES`: default 1000000; hard ceiling 8000000.
 - `TALK_DOCUMENT_TIMEOUT`: default 60 seconds; hard ceiling 120 seconds.
+
+The published Docker image includes Poppler, OpenSSH client, and `sshpass`; this
+does not configure mounts, keys, credentials, host trust, downloads, or SSH access.
+Native installations must install any optional executables they choose to use.
 
 The helper copies input to a random exclusive 0600 cache file, checks the PDF
 header, and runs `pdftotext` with bounded stdout, pages, and elapsed time. Scanned

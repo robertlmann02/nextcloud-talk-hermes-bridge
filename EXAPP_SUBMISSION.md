@@ -8,14 +8,14 @@ Hermes Talk Bridge is packaged as a Nextcloud External App (ExApp) using AppAPI.
 - Name: Hermes Talk Bridge
 - Categories: Integration, Social & communication, AI
 - Source repository: https://github.com/robertlmann02/nextcloud-talk-hermes-bridge
-- Docker image: `ghcr.io/robertlmann02/nextcloud-talk-hermes-bridge:1.0.12`
+- Docker image: `ghcr.io/robertlmann02/nextcloud-talk-hermes-bridge:1.0.13`
 - Required AppAPI scopes: `TALK`, `TALK_BOT`, `FILES`
-- Public proxy routes declared for `/health`, `/heartbeat`, `/init`, `/enabled`, and `/hook`; `/hook` remains protected by signed Talk bot webhook verification.
+- Public proxy routes declared for `/health`, `/heartbeat`, `/init`, `/enabled`, `/hook`, and `/deliver`; `/hook` requires signed Talk bot webhooks and `/deliver` requires its separate bearer secret.
 
 ## Data flow
 
 1. Nextcloud Talk sends signed bot webhook events to `/hook`.
-2. The bridge verifies the Talk signature using `TALK_BOT_SECRET` or AppAPI-provided `APP_SECRET`.
+2. The bridge verifies the Talk signature using its AppAPI-provisioned Talk bot secret or the configured legacy/manual secret fallback.
 3. The bridge runs `hermes chat -q` with the configured profile/toolsets.
 4. The bridge posts the final response back through the Talk bot API using signed bot headers.
 
@@ -28,6 +28,7 @@ No LLM provider credentials are bundled. Administrators configure Hermes provide
 - `PUT /enabled?enabled=1|0`: acknowledges enable/disable lifecycle events.
 - `POST /hook`: receives Nextcloud Talk bot webhooks.
 - `GET /health`: simple health endpoint for local probes.
+- `POST /deliver`: authenticated proactive delivery; independent bearer secret required.
 
 ## Release process
 
@@ -35,14 +36,15 @@ No LLM provider credentials are bundled. Administrators configure Hermes provide
 
    ```bash
    python -m compileall nextcloud_talk_hermes_bridge
-   python -m pytest -q
+   python -m unittest discover -s tests -q
    python scripts/build_appstore_package.py --allow-unsigned
    docker build -t nextcloud-talk-hermes-bridge:local .
    ```
 
 2. Publish the Docker image to GHCR for the version in `appinfo/info.xml`.
-3. For GitHub/source releases or pre-review testing, build the unsigned tarball with `scripts/build_appstore_package.py --allow-unsigned`.
-4. For final Nextcloud App Store upload, sign the app with the official `hermes_talk_bridge` certificate first, then build the signed tarball with `scripts/build_appstore_package.py` and upload the `.tar.gz` release artifact URL to https://apps.nextcloud.com/developer/apps/new.
+3. For GitHub/source releases or pre-review testing, `scripts/build_appstore_package.py --allow-unsigned` deliberately omits the signature, including any stale signature from an earlier version.
+4. For final Nextcloud App Store upload, sign the final metadata/documentation payload with the official `hermes_talk_bridge` certificate, then build with `scripts/build_appstore_package.py`. The builder rejects changed, missing, or unlisted payload hashes. Verify cryptographic integrity with `occ integrity:check-app` on an extracted final tarball; a transport checksum alone is not enough.
+5. Publish the exact signed tarball at a public GitHub release URL, create and verify its SHA512 release signature, and submit it through the App Store releases API using the publisher's own credentials. Verify the public App Store listing separately; a GitHub release does not update it automatically.
 
 Unsigned pre-review/testing artifact:
 

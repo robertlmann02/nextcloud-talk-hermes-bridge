@@ -2,7 +2,7 @@ FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1     PYTHONUNBUFFERED=1     TALK_BRIDGE_BIND=0.0.0.0     TALK_BRIDGE_PORT=8788     HERMES_PROFILE=default     HERMES_HOME_DIR=/app/hermes-home     TALK_CONTEXT_DIR=/nc_app_hermes_talk_bridge_data/context     TALK_BRIDGE_LOG=/nc_app_hermes_talk_bridge_data/bridge.log
 
-RUN apt-get update     && apt-get install -y --no-install-recommends curl ca-certificates git ffmpeg     && rm -rf /var/lib/apt/lists/*
+RUN apt-get update     && apt-get install -y --no-install-recommends curl ca-certificates git ffmpeg poppler-utils openssh-client sshpass     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./

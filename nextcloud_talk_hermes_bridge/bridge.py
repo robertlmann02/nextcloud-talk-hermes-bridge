@@ -29,10 +29,11 @@ from .nextcloud_ai_context import build_nextcloud_ai_context
 from .talk_context import append_turn, build_context_packet, reset_context, sync_local_memory_message
 from .talk_voice_transcribe import transcribe_from_talk_params
 from .talk_media_resolve import describe_talk_image_for_vision
+from .talk_document_resolve import describe_talk_pdf_for_hermes
 
 APP_NAME = os.environ.get("TALK_BRIDGE_APP_NAME", "nextcloud-talk-hermes-bridge")
 APP_ID = os.environ.get("APP_ID", "hermes_talk_bridge")
-APP_VERSION = os.environ.get("APP_VERSION", "1.0.12")
+APP_VERSION = os.environ.get("APP_VERSION", "1.0.13")
 SECRET = os.environ.get("TALK_BOT_SECRET") or os.environ.get("APP_SECRET") or ""
 DELIVER_SECRET = os.environ.get("TALK_DELIVER_SECRET") or os.environ.get("HERMES_TALK_DELIVER_SECRET") or ""
 NEXTCLOUD_URL = os.environ.get("NEXTCLOUD_URL", "http://nextcloud.local").rstrip("/")
@@ -52,13 +53,13 @@ TOOLSETS = os.environ.get(
     "HERMES_TOOLSETS",
     "terminal,file,code_execution,skills,memory,session_search,cronjob,web,vision,delegation",
 )
-SKILLS = os.environ.get("HERMES_SKILLS", "messaging-bridge-ops,hermes-agent")
+SKILLS = os.environ.get("HERMES_SKILLS", "")
 SKILL_STATUS_ENABLED = os.environ.get("TALK_BRIDGE_SKILL_STATUS", "1").lower() in {"1", "true", "yes", "on"}
 RECEIVED_REACTION = os.environ.get("TALK_RECEIVED_REACTION", "").strip()
 MAX_TURNS = os.environ.get("HERMES_MAX_TURNS", "90")
 SOFT_TIMEOUT = int(os.environ.get("TALK_BRIDGE_SOFT_TIMEOUT", "180"))
-HARD_TIMEOUT = int(os.environ.get("TALK_BRIDGE_HARD_TIMEOUT", "900"))
-HEARTBEAT_INTERVAL = int(os.environ.get("TALK_BRIDGE_BACKGROUND_HEARTBEAT", "120"))
+HARD_TIMEOUT = int(os.environ.get("TALK_BRIDGE_HARD_TIMEOUT", "86400"))
+HEARTBEAT_INTERVAL = int(os.environ.get("TALK_BRIDGE_BACKGROUND_HEARTBEAT", "180"))
 ENABLE_YOLO = os.environ.get("HERMES_YOLO", "1").lower() in {"1", "true", "yes", "on"}
 ACCEPT_HOOKS = os.environ.get("HERMES_ACCEPT_HOOKS", "1").lower() in {"1", "true", "yes", "on"}
 APPROVAL_PROMPTS = os.environ.get("TALK_APPROVAL_PROMPTS", "0").lower() in {"1", "true", "yes", "on"}
@@ -462,6 +463,15 @@ def extract(payload: dict) -> dict | None:
             msg = (msg + "\n" + vision_context).strip()
         else:
             msg = (msg + "\nThis appears to be an image, but the bridge could not resolve a local readable copy yet.").strip()
+    is_pdf_payload = (str(mime_type).lower().split(";", 1)[0] == "application/pdf"
+                      or file_name.lower().endswith(".pdf") or file_path.lower().endswith(".pdf"))
+    if is_pdf_payload:
+        document_context = describe_talk_pdf_for_hermes(params, actor_user_id=actor_user_id)
+        if document_context:
+            msg = (msg + "\n" + document_context).strip()
+        else:
+            msg = (msg + "\nThis appears to be a PDF, but no configured document backend could read it. "
+                   "Do not claim its contents were inspected.").strip()
     msg = strip_msg(msg)
     if not msg:
         return None
@@ -767,7 +777,7 @@ def handle_slash_command(ev: dict, namespace: str) -> str | None:
         return (handle_slash_command(dict(ev, message="/status"), namespace) + "\n\n" +
                 handle_slash_command(dict(ev, message="/features"), namespace))
     if command == "status":
-        db_path = os.environ.get("TALK_MEMORY_DB_PATH") or os.environ.get("DEUCE_LOCAL_MEMORY_DB") or ""
+        db_path = os.environ.get("TALK_MEMORY_DB_PATH") or ""
         db_status = "configured" if db_path else "not configured"
         if db_path:
             db_status += ", exists" if Path(db_path).expanduser().exists() else ", missing"
@@ -777,15 +787,15 @@ def handle_slash_command(ev: dict, namespace: str) -> str | None:
             f"• App/version: {APP_ID} {APP_VERSION}\n"
             f"• Hermes profile: {HERMES_PROFILE}\n"
             f"• Memory namespace: {namespace}\n"
-            f"• Mann_Memory/local DB: {db_status}\n"
+            f"• Local memory DB: {db_status}\n"
             f"• Toolsets: {TOOLSETS}"
         )
     if command == "memory":
-        db_path = os.environ.get("TALK_MEMORY_DB_PATH") or os.environ.get("DEUCE_LOCAL_MEMORY_DB") or ""
+        db_path = os.environ.get("TALK_MEMORY_DB_PATH") or ""
         enabled = _bool_env("TALK_LOCAL_MEMORY_CONTEXT", os.environ.get("TALK_LOCAL_HONCHO_CONTEXT", "1"))
         exists = Path(db_path).expanduser().exists() if db_path else False
         return (
-            "Mann_Memory/local context status:\n"
+            "Local memory context status:\n"
             f"• Enabled: {enabled}\n"
             f"• Namespace: {namespace}\n"
             f"• DB path configured: {bool(db_path)}\n"
