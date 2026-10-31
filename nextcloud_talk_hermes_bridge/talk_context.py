@@ -105,26 +105,58 @@ def _update_working(path: Path, record: dict) -> None:
     actor = record.get("actor", role)
     state["updated_at"] = record.get("ts")
     if role == "user":
+        if not _looks_like_followup(msg):
+            # Do not carry an old answer/topic into the next task's follow-ups.
+            state.pop("current_topic_hint", None)
+            state.pop("last_assistant_reply", None)
+            if not _looks_like_new_topic_or_greeting(msg):
+                state["current_topic_hint"] = _truncate(msg, 600)
         state["last_user_actor"] = actor
         state["last_user_message"] = msg
-        if len(msg) > 20 and not _looks_like_followup(msg):
-            state["current_topic_hint"] = _truncate(msg, 600)
     elif role == "assistant":
         state["last_assistant_reply"] = _truncate(msg, 1200)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _looks_like_new_topic_or_greeting(text: str) -> bool:
+    """Recognize standalone greetings, not greeting-prefixed requests."""
+    t = re.sub(r"\s+", " ", (text or "").strip().lower()).replace("’", "'")
+    t = t.strip(".!? \"'")
+    return bool(re.fullmatch(
+        r"(?:(?:let'?s )?try again[, .]*)?(?:hi|hello|hey|good morning|good afternoon|good evening)",
+        t,
+    ))
+
+
 def _looks_like_followup(text: str) -> bool:
-    t = (text or "").strip().lower()
-    if len(t.split()) <= 8:
+    """Conservative English heuristic; explicit references beat action verbs.
+
+    Keep short acknowledgements/ambiguous fragments, but do not assume every
+    short standalone question or instruction refers to the previous task.
+    Never use device, business, person, or profile name allowlists here.
+    """
+    if _looks_like_new_topic_or_greeting(text):
+        return False
+    t = re.sub(r"\s+", " ", (text or "").strip().lower())
+    if re.search(
+        r"\b(?:that|it|this|those|these|previous|earlier|before|same|continue|"
+        r"shorter|longer|again|option)\b|\blast night\b|\btake out\b|"
+        r"\bdid you forget\b|\bthe (?:response|file|message)\b", t,
+    ):
         return True
-    markers = [
-        "that", "it", "this", "those", "these", "previous", "earlier", "last night",
-        "make it", "take out", "shorter", "longer", "continue", "option", "did you forget",
-        "same", "do that", "the response", "the file", "the message",
-    ]
-    return any(m in t for m in markers)
+    # Generic request shapes work for arbitrary named resources ("check atlas")
+    # and avoid substring matches such as 'it' inside 'website'.
+    if re.match(
+        r"^(?:(?:hi|hello|hey)[, !]+)?(?:please )?"
+        r"(?:(?:can|could|would|will) you\b|"
+        r"(?:check|reach|connect|ssh|login|open|fix|restart|verify|test|try|"
+        r"look at|go to|write|draft|create|explain|find|show|tell|install|"
+        r"update|delete|remove|list|search|summarize)\b|"
+        r"(?:what|when|where|who|why|how|is|are|does|do)\b)", t,
+    ):
+        return False
+    return len(t.split()) <= 8
 
 
 def build_context_packet(
@@ -137,9 +169,15 @@ def build_context_packet(
     include_history: bool = True,
 ) -> str:
     history_path, working_path = _paths(token, app_name)
-    history = _read_history(history_path, max_turns) if include_history else []
+    current_is_followup = not current_message.strip() or _looks_like_followup(current_message)
+    history = _read_history(history_path, max_turns) if include_history and current_is_followup else []
+    # Keep follow-ups inside the newest task boundary without deleting the log.
+    for index in range(len(history) - 1, -1, -1):
+        if history[index].get("role") == "user" and not _looks_like_followup(history[index].get("message", "")):
+            history = history[index:]
+            break
     try:
-        working = json.loads(working_path.read_text(encoding="utf-8")) if working_path.exists() else {}
+        working = json.loads(working_path.read_text(encoding="utf-8")) if working_path.exists() and current_is_followup else {}
     except Exception:
         working = {}
 
@@ -166,7 +204,9 @@ def build_context_packet(
     else:
         lines.append("- No prior working state recorded yet.")
     lines.append("")
-    if include_history:
+    if include_history and not current_is_followup:
+        lines.append("Recent room turns: omitted for a fresh topic or greeting.")
+    elif include_history:
         lines.append(f"Recent room turns, oldest to newest, max {max_turns}:")
         if history:
             for r in history:
@@ -181,8 +221,8 @@ def build_context_packet(
     else:
         lines.append("Recent room turns: omitted because Hermes resume/session history already replays this room.")
     # Preserve the bridge instructions, identity boundaries, working state, and
-    # recent room turns at the front of the packet. Large uploaded Mann_Memory
-    # databases can produce a big local-memory/Honcho packet; truncating from
+    # recent room turns at the front of the packet. Large local-memory
+    # databases can produce a big memory packet; truncating from
     # the tail of the combined packet would drop the critical header and make
     # the model behave as if the bridge persona/context disappeared.
     base_packet = "\n".join(lines).strip()
@@ -195,7 +235,8 @@ def build_context_packet(
     if budget <= 0:
         return base_packet[:MAX_PACKET_CHARS]
     if len(memory_packet) > budget:
-        memory_packet = memory_packet[: max(0, budget - 80)].rstrip() + "\n...[local memory context truncated]"
+        marker = "\n...[local memory context truncated]"
+        memory_packet = (memory_packet[: max(0, budget - len(marker))].rstrip() + marker)[:budget]
     return (base_packet + separator + memory_packet).strip()
 
 
@@ -240,8 +281,18 @@ def _now_iso() -> str:
 
 def _fts_query(query: str) -> str:
     tokens = re.findall(r"[\w]+", (query or "").lower())
-    tokens = [t for t in tokens if len(t) > 1][:12]
-    return " OR ".join(f"{t}*" for t in tokens) if tokens else '""'
+    stopwords = {
+        "a", "an", "and", "are", "as", "at", "be", "but", "by", "can", "could",
+        "do", "does", "did", "for", "from", "get", "give", "go", "have", "how",
+        "i", "if", "in", "into", "is", "it", "me", "my", "of", "on", "or", "our",
+        "please", "see", "that", "the", "this", "to", "try", "up", "was", "we",
+        "what", "when", "where", "who", "why", "with", "you", "your", "would", "will",
+        "check", "reach", "show", "tell", "find", "about",
+    }
+    # Keep two-character identifiers (IP, AI, etc.) and single-term recall.
+    # Word-only lowercase tokens cannot become FTS operators or syntax.
+    terms = list(dict.fromkeys(t for t in tokens if len(t) > 1 and t not in stopwords))[:8]
+    return " AND ".join(f'{t}*' for t in terms) if terms else '""'
 
 
 def _db_connect() -> sqlite3.Connection | None:
@@ -392,16 +443,8 @@ def build_local_memory_context(query: str, token: str = "", namespace: str | Non
                 ).fetchall()
         except Exception:
             message_rows = []
-        if not message_rows and token:
-            try:
-                message_rows = conn.execute(
-                    """SELECT * FROM messages
-                       WHERE namespace = ? AND session_id = ?
-                       ORDER BY created_at DESC LIMIT ?""",
-                    (ns, f"talk_{_safe_token(token)}", limit),
-                ).fetchall()
-            except Exception:
-                message_rows = []
+        # No unfiltered recent-message fallback: it would resurrect old tasks
+        # even after a greeting. Follow-ups already have bounded room history.
         try:
             representation_rows = conn.execute(
                 "SELECT * FROM representations WHERE namespace = ? ORDER BY updated_at DESC LIMIT 2",
@@ -409,6 +452,10 @@ def build_local_memory_context(query: str, token: str = "", namespace: str | Non
             ).fetchall()
         except Exception:
             representation_rows = []
+        if _looks_like_new_topic_or_greeting(query):
+            # Greetings should not resurrect earlier greetings or room tasks.
+            message_rows = []
+            conclusion_rows = []
         parts = [
             "LOCAL SQLITE MEMORY CONTEXT",
             f"Workspace/namespace: {ns}.",
