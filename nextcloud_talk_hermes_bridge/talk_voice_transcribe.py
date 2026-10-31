@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from .media_backend import copy_local, download_media, file_info
 
 NEXTCLOUD_DATA_ROOT = Path(os.environ.get("NEXTCLOUD_DATA_ROOT", "/var/www/html/data"))
 NEXTCLOUD_CONTAINER = os.environ.get("TALK_NEXTCLOUD_CONTAINER", "nextcloud")
@@ -50,28 +51,33 @@ def _which_or_exists(command: str) -> bool:
 def _copy_to_readable(src: Path) -> Path:
     tmpdir = Path(tempfile.mkdtemp(prefix="talk-voice-"))
     suffix = src.suffix or ".audio"
-    dst = tmpdir / ("input" + suffix)
-    try:
-        shutil.copy2(src, dst)
-    except PermissionError:
-        cp = _run(["sudo", "-n", "cp", "--", str(src), str(dst)], timeout=30)
-        if cp.returncode != 0:
-            raise RuntimeError("could not copy voice file from Nextcloud data path")
-        _run(["sudo", "-n", "chown", f"{os.getuid()}:{os.getgid()}", str(dst)], timeout=10)
-        os.chmod(dst, 0o600)
+    suffix = suffix if suffix.lower() in {'.ogg', '.mp3', '.wav', '.m4a', '.opus', '.webm', '.audio'} else '.audio'
+    dst = copy_local(src, tmpdir, suffix, MAX_AUDIO_BYTES, privileged=True)
+    if not dst:
+        raise RuntimeError('could not copy voice file')
     return dst
 
 
 def _safe_nc_path(user_id: str, filecache_path: str) -> Path | None:
-    if not user_id or not filecache_path:
+    if not isinstance(user_id, str) or not isinstance(filecache_path, str) or not user_id or not filecache_path:
         return None
-    base = (NEXTCLOUD_DATA_ROOT / user_id).resolve()
-    candidate = (base / filecache_path.lstrip("/")).resolve()
+    if user_id in {'.', '..'} or any(c in user_id for c in '/\\\x00'):
+        return None
+    if '..' in Path(filecache_path).parts or any(c in filecache_path for c in '\\\x00'):
+        return None
+    rel = filecache_path.lstrip('/')
+    if not rel.startswith('files/') and rel != 'files':
+        return None
     try:
+        root = NEXTCLOUD_DATA_ROOT.resolve()
+        base = (root / user_id / 'files').resolve()
+        if base != root / user_id / 'files':
+            return None
+        candidate = (root / user_id / rel).resolve()
         candidate.relative_to(base)
-    except ValueError:
+        return candidate
+    except (OSError, ValueError, RuntimeError):
         return None
-    return candidate
 
 
 def _path_exists(path: Path) -> bool:
@@ -80,6 +86,8 @@ def _path_exists(path: Path) -> bool:
     except PermissionError:
         proc = _run(["sudo", "-n", "test", "-f", str(path)], timeout=10)
         return proc.returncode == 0
+    except OSError:
+        return False
 
 
 def resolve_share_path(share_id: str) -> Path | None:
@@ -154,7 +162,7 @@ def resolve_user_file_path(file_path: str, user_id: str | None = None) -> Path |
     if not user_id or not file_path:
         return None
     cleaned = str(file_path).strip()
-    if not cleaned:
+    if not cleaned or '..' in Path(cleaned).parts or '\\' in cleaned or any(c in cleaned for c in '*?[]\x00'):
         return None
     candidates = []
     if cleaned.startswith("files/"):
@@ -175,6 +183,10 @@ def resolve_user_file_path(file_path: str, user_id: str | None = None) -> Path |
         if base:
             try:
                 for found in base.rglob(cleaned.lstrip("/")):
+                    try:
+                        found.resolve().relative_to(base.resolve())
+                    except ValueError:
+                        continue
                     if found.is_file() or _path_exists(found):
                         return found
             except PermissionError:
@@ -213,9 +225,14 @@ def _transcribe_file(path: Path) -> str:
         return ""
     if size <= 0 or size > MAX_AUDIO_BYTES:
         return ""
-    readable = _copy_to_readable(path)
+    try:
+        readable = _copy_to_readable(path)
+    except (OSError, RuntimeError):
+        return ""
     wav = readable.parent / "audio.wav"
-    ff = _run([FFMPEG_BIN, "-y", "-i", str(readable), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", str(wav)], timeout=60)
+    ff = _run([FFMPEG_BIN, '-nostdin', '-y', '-protocol_whitelist', 'file,pipe',
+               '-format_whitelist', 'aac,aiff,amr,flac,matroska,webm,mov,mp3,ogg,wav',
+               '-i', str(readable), '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', str(wav)], timeout=60)
     if ff.returncode != 0 or not wav.exists():
         return ""
     out_base = readable.parent / "transcript"
@@ -234,6 +251,9 @@ def transcribe_from_talk_params(params) -> str:
     path = resolve_share_path(share_id) if share_id else None
     if not path:
         path = resolve_user_file_path(_extract_file_path(params))
+    if not path:
+        cache = Path(os.environ.get('TALK_MEDIA_CACHE_DIR', str(Path.home() / '.cache' / 'talk-media')))
+        path = download_media(str(file_info(params).get('link') or ''), cache, '.audio', MAX_AUDIO_BYTES)
     if not path:
         return ""
     return _transcribe_file(path)

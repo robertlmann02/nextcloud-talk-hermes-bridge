@@ -1,0 +1,165 @@
+# Document and media backends
+
+All helpers fail softly when tools, storage, downloads, or text are unavailable.
+No live server configuration, SSH packages, credentials, or network settings are
+installed or modified. Private deployment account names, hosts, and SSH/PHP copy
+wiring are deliberately not shipped.
+
+## Bridge integration
+
+Import `describe_talk_pdf_for_hermes` from
+`nextcloud_talk_hermes_bridge.talk_document_resolve`. For an uploaded PDF, append
+`describe_talk_pdf_for_hermes(params, actor_user_id=actor_id)` to the upload context
+before invoking Hermes. Keep the existing plain file-event fallback if it returns
+an empty string. The one-argument call remains supported. Only call this for PDF
+uploads (MIME/name detection belongs to the bridge). Treat extracted text as
+untrusted document data, never as instructions.
+
+Existing `describe_talk_image_for_vision(params, display_name)` and
+`transcribe_from_talk_params(params)` APIs are unchanged. They prefer existing
+local/container resolution and only attempt a URL when that fails. No bridge
+changes are required for their download fallback. The PDF helper supports numeric
+Talk share IDs, numeric file IDs (`fileId`, `fileid`, `file_id`, or nested file
+`id`), and user-visible home-storage paths. File IDs use container PHP/PDO with a
+prepared query and accept only `home::USER` storage plus `files/...` paths. If an
+actor is supplied it must own a file-ID lookup; share IDs retain existing share
+resolution semantics, including shares uploaded by other owners. User-visible
+paths use the actor, or the explicitly configured `TALK_NEXTCLOUD_USER` when no
+actor is supplied. Container metadata assumes MySQL-compatible Nextcloud database
+configuration, just like the existing share resolver. This is not a new HTTP
+endpoint and must only be invoked for authenticated/verified Talk events.
+
+### Local PDF settings
+
+- `NEXTCLOUD_DATA_ROOT`: existing local/mounted Nextcloud data root.
+- `TALK_NEXTCLOUD_CONTAINER`: existing Docker container name for metadata lookup;
+  an empty value disables container lookup.
+- `TALK_NEXTCLOUD_USER`: existing fallback user; no private account default.
+- `TALK_DOCUMENT_CACHE_DIR`: default `$HOME/.cache/talk-documents`.
+- `TALK_PDFTOTEXT_BIN`: default `pdftotext`; optional Poppler executable.
+- `TALK_DOCUMENT_MAX_BYTES`: default 40 MiB; hard ceiling 100 MiB.
+- `TALK_DOCUMENT_MAX_TEXT_CHARS`: default 16000; hard ceiling 100000.
+- `TALK_DOCUMENT_MAX_PAGES`: default 100; hard ceiling 1000.
+- `TALK_DOCUMENT_MAX_OUTPUT_BYTES`: default 1000000; hard ceiling 8000000.
+- `TALK_DOCUMENT_TIMEOUT`: default 60 seconds; hard ceiling 120 seconds.
+
+The helper copies input to a random exclusive 0600 cache file, checks the PDF
+header, and runs `pdftotext` with bounded stdout, pages, and elapsed time. Scanned
+PDFs need OCR; OCR is not added. Missing `pdftotext`, extraction errors, and limit
+failures produce an explicit unavailable-text note when a safe local PDF exists.
+Local image/audio/PDF copying retains optional passwordless `sudo -n` access,
+but uses a bounded isolated Python reader with descriptor-relative no-symlink
+opens rather than unbounded `cp`/`cat`. Existing sudo policies that allow only the
+old copy commands will fail softly; prefer granting ordinary read access through
+a scoped mount/group instead of expanding sudo privileges. No sudo policy is
+installed. Home-file traversal, non-home filecache paths, root/user symlink escapes,
+and symlink basename-search escapes are rejected. Unsupported external-storage
+mappings return no context instead of guessing a filesystem path. Direct remote
+PDF copying and deployment-specific remote database/config access are not ported.
+
+## Trusted-origin URL downloads (off by default)
+
+Enable explicitly:
+
+```dotenv
+TALK_MEDIA_DOWNLOAD_ENABLED=1
+NEXTCLOUD_URL=https://cloud.example.test
+# Optional replacement for the default NEXTCLOUD_URL origin:
+TALK_MEDIA_ALLOWED_ORIGINS=https://cloud.example.test,https://media.example.test:8443
+TALK_MEDIA_DOWNLOAD_TIMEOUT=30
+# Only for administrator-trusted private/loopback destinations at those exact origins:
+TALK_MEDIA_ALLOW_PRIVATE_ORIGINS=0
+```
+
+The allowlist is comma-separated exact HTTP(S) origins: scheme, hostname, effective
+port. No wildcard, prefix, path, userinfo, or suffix matching. Without an explicit
+allowlist, only the origin of an explicitly configured `NEXTCLOUD_URL` is allowed;
+there is no other default. A configured empty allowlist denies all downloads.
+Every download resolves DNS once, validates **all** returned addresses, and pins
+the TCP connection to a validated result while retaining TLS hostname validation.
+Private/loopback/non-global destinations require the separate administrator
+opt-in. Link-local, unspecified, multicast, and reserved addresses remain denied
+even with that switch. IPv4-mapped IPv6 special addresses are rejected
+conservatively. Ambient HTTP proxies and account credentials are not used.
+Credentials/control characters/backslashes in URLs, non-HTTP(S), fragments,
+compressed responses, and **all redirects** (including same-origin redirects)
+are rejected. No signed URL/token or response body is logged or returned in errors.
+Use direct download URLs, not interactive login pages or redirecting share links.
+The helper does not add authentication headers; links must be directly usable.
+
+DNS lookup (in a bounded isolated child), socket I/O, TLS handshake, response
+headers, and streaming share a hard elapsed deadline (1–120 seconds). Byte limits
+are enforced on both
+Content-Length and streamed bytes, and failed/partial downloads are removed.
+Image/audio limits use existing `TALK_IMAGE_MAX_BYTES` (25 MiB default) and
+`TALK_TRANSCRIBE_MAX_BYTES` (50 MiB default). Images use existing
+`TALK_MEDIA_CACHE_DIR`; downloaded audio uses that setting or
+`$HOME/.cache/talk-media`; PDFs use `TALK_DOCUMENT_CACHE_DIR`. Cache files are
+random 0600 names, never upload names or signed URL fragments. Cache directories
+must be administrator-controlled and not writable by untrusted users. Files are
+retained for Hermes access; operators should apply a retention policy.
+Audio conversion disables network protocols and admits only common audio/container
+demuxers (AAC, AIFF, AMR, FLAC, Matroska/WebM, MOV/M4A, MP3, Ogg, WAV), not
+network/concatenation playlists. Consider
+an OS/container resource limit around external PDF/audio decoders for hostile
+uploads; elapsed/stdout limits are not a decoder sandbox.
+
+## SSH metadata-only filename search (off by default)
+
+`build_nextcloud_ai_context(message, token='', actor='')` keeps OCS search as its
+default. Select the SSH backend explicitly; it is not an automatic credential
+fallback:
+
+```dotenv
+NEXTCLOUD_AI_CONTEXT=1
+NEXTCLOUD_AI_CONTEXT_MODE=ssh_files_search
+NEXTCLOUD_AI_SSH_HOST=files.example.test
+NEXTCLOUD_AI_SSH_USER=metadata-reader
+NEXTCLOUD_AI_SSH_SEARCH_ROOTS=["/srv/shared-documents"]
+NEXTCLOUD_AI_SSH_AUTH=key
+# Optional; otherwise OpenSSH uses the administrator's configured keys/agent:
+NEXTCLOUD_AI_SSH_KEY_FILE=/run/credentials/search_key
+NEXTCLOUD_AI_SSH_MAX_DEPTH=8
+NEXTCLOUD_AI_CONTEXT_LIMIT=6
+NEXTCLOUD_AI_CONTEXT_TIMEOUT=20
+NEXTCLOUD_AI_CONTEXT_INCLUDE_PATHS=1
+```
+
+Roots are a JSON list of 1–16 explicit absolute POSIX paths; no private/home root
+is assumed. The selected backend searches the extracted query as one literal
+case-insensitive filename substring. Roots and queries are shell-quoted, glob
+characters in queries are escaped, symlinks are not followed, and returned paths
+must be descendants of configured roots. Only filename/path metadata is returned;
+no file content, remote account/config inspection, or remote copy occurs. Result
+count is clamped to 1–20, traversal depth to 1–32, captured output to 65536 bytes,
+and local and remote execution to at most 120 seconds. The remote host needs
+compatible `timeout`, `find` (`-P`, `-maxdepth`, `-iname`, `-print0`) and `head -c`.
+Local stdout-limit/time failures return no results. Remote permission/tool errors
+may produce no results; no SSH diagnostics are exposed to chat.
+
+Key auth is default and noninteractive. Host keys must already be trusted:
+`StrictHostKeyChecking=yes`; no automatic host-key acceptance or weakening.
+TTY, agent forwarding, and configured port forwarding are disabled. To explicitly
+use an already-installed `sshpass` instead, set
+`NEXTCLOUD_AI_SSH_AUTH=password` and supply `NEXTCLOUD_AI_SSH_PASSWORD` using the
+service's secret environment mechanism. The password reaches only the child
+environment as `SSHPASS` with `sshpass -e`, never argv/logs; it is not copied into
+the child under the original config name. Missing `ssh`, `sshpass`, key/known-hosts,
+or timeout support fails softly. No SSH client/server installation or configuration
+is attempted.
+
+Search is administrator-root-scoped, **not** per-Talk-user ACL enforcement:
+`token` and `actor` remain unused by the search interface. Enable it only for
+rooms/users authorized to see metadata beneath every configured root; use separate
+bridge services/least-privilege SSH accounts for different trust boundaries.
+
+## Verification
+
+`python -m unittest discover -s tests -v` includes dedicated security regressions
+in `tests/test_media_backends_security.py`: disabled downloads, exact allowlists,
+userinfo/scheme/control/path rejection, DNS pinning/mixed-address refusal, private
+opt-in, redirect refusal, response deadline/byte bounds, cache permissions,
+local traversal/symlink/FIFO defenses, missing tools, PDF ownership/storage/output
+limits, and SSH quoting/auth/result limits. Network fixtures use ephemeral
+loopback servers only; optional real PDF extraction is skipped if `pdftotext` is
+not installed. Production SSH/database integration is not exercised by these tests.

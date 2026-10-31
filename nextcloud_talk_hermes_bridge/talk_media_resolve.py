@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 from pathlib import Path
+from .media_backend import copy_local, download_media, file_info
 
 from .talk_voice_transcribe import (
     _extract_file_path,
@@ -57,31 +57,7 @@ def _file_size(path: Path) -> int:
 
 
 def _copy_to_cache(src: Path, display_name: str = "") -> Path | None:
-    size = _file_size(src)
-    if size <= 0 or size > MAX_IMAGE_BYTES:
-        return None
-    MEDIA_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    try:
-        mtime = int(src.stat().st_mtime)
-    except Exception:
-        mtime = os.getpid()
-    stem = Path(display_name or src.name or "talk-image").stem[:80] or "talk-image"
-    safe_stem = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in stem)
-    dst = MEDIA_CACHE_DIR / f"{safe_stem}-{mtime}{_safe_suffix(src, display_name)}"
-    try:
-        shutil.copy2(src, dst)
-    except PermissionError:
-        cp = _run(["sudo", "-n", "cp", "--", str(src), str(dst)], timeout=30)
-        if cp.returncode != 0:
-            return None
-        _run(["sudo", "-n", "chown", f"{os.getuid()}:{os.getgid()}", str(dst)], timeout=10)
-    except OSError:
-        return None
-    try:
-        os.chmod(dst, 0o600)
-    except OSError:
-        pass
-    return dst
+    return copy_local(src, MEDIA_CACHE_DIR, _safe_suffix(src, display_name), MAX_IMAGE_BYTES, privileged=True)
 
 
 def resolve_talk_media_path(params) -> Path | None:
@@ -91,7 +67,7 @@ def resolve_talk_media_path(params) -> Path | None:
         path = resolve_user_file_path(_extract_file_path(params))
     if path and _path_exists(path):
         return path
-    return None
+    return download_media(str(file_info(params).get('link') or ''), MEDIA_CACHE_DIR, '.image', MAX_IMAGE_BYTES)
 
 
 def describe_talk_image_for_vision(params, display_name: str = "uploaded image") -> str:
