@@ -74,7 +74,7 @@ jobs:
       - name: Current-tree production secret scan
         shell: bash
         run: |
-          detect-secrets scan --all-files --exclude-files '^(release/|tests/|\.(pytest|ruff)_cache/|appinfo/signature.json)' > "$RUNNER_TEMP/secrets.json"
+          detect-secrets scan --all-files --exclude-files '^(\.git/|release/|tests/|\.(pytest|ruff)_cache/|appinfo/signature.json)' > "$RUNNER_TEMP/secrets.json"
           python -c 'import json,os; d=json.load(open(os.environ["RUNNER_TEMP"]+"/secrets.json")); hits=[(p,r["line_number"],r["type"]) for p,rs in d["results"].items() for r in rs]; print(hits); raise SystemExit(bool(hits))'
       - name: History secret scan
         uses: trufflesecurity/trufflehog@v3.93.0
