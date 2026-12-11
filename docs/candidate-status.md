@@ -6,7 +6,7 @@ new tool permissions.
 
 ## Verification recorded for this tree
 
-- Combined offline suite: 474 tests run, OK, 4 skipped, CPython 3.14 ARM64.
+- Combined offline suite: 480 tests run, OK, 4 skipped, CPython 3.14 ARM64.
 - Controlled HTTP/DAV, subprocess, approval/callback, queue recovery and receipt
   tests are fixtures, not live Nextcloud/provider acceptance.
 - Native cancellation remains unconfirmed when the CLI cannot prove settlement.

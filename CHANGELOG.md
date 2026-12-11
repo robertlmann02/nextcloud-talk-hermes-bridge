@@ -2,6 +2,8 @@
 
 ## 1.1.0 — unreleased candidate
 
+- Generate a cryptographically random delivery reference when it is missing, explicitly empty, or whitespace-only. Preserve supplied nonempty references and retain the generated reference across the existing rejected-`replyTo` fallback. Add regressions proving null response data does not cause a repost or fabricate a message receipt; production-specific authenticated receipt recovery remains an adapter concern.
+
 - Replace destructive cron-plugin replacement with validated private staging, content hashes, private prior-tree backups, failure rollback, explicit restore, symlink/special-file rejection and serialized idempotent upgrades. CLI defaults to audit; `--apply` is required. Preserve operator-owned extras and never modify configuration or enable plugins automatically.
 - Package the sibling Hermes delivery plugin and bridge migration resources in source/wheels/containers. Make the container model backend explicit rather than install a floating unverified Hermes package.
 - Add Python 3.11–3.14 CI, syntax/regression/build checks, fatal lint, security/dependency/secret scans, least-privilege workflow permissions and build-only ARM64/x86-64 container CI; no automatic image publication.

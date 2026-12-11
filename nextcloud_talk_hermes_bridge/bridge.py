@@ -1063,7 +1063,9 @@ def post(
         return None
     url = f"{NEXTCLOUD_URL}/ocs/v2.php/apps/spreed/api/v1/bot/{token}/message"
     thread_title = (thread_title or "").strip()
-    reference_id = (reference_id or "").strip()
+    # HTTP option parsers may pass an explicit empty string. Mint once per
+    # post operation, outside send(), so replyTo fallback retains this ID.
+    reference_id = (reference_id or "").strip() or secrets.token_hex(32)
 
     def send(include_reply: bool = True) -> int:
         rnd = secrets.token_hex(32)
