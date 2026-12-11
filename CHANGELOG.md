@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 — unreleased candidate
+## 1.1.0
 
 - Generate a cryptographically random delivery reference when it is missing, explicitly empty, or whitespace-only. Preserve supplied nonempty references and retain the generated reference across the existing rejected-`replyTo` fallback. Add regressions proving null response data does not cause a repost or fabricate a message receipt; production-specific authenticated receipt recovery remains an adapter concern.
 
@@ -8,9 +8,7 @@
 - Package the sibling Hermes delivery plugin and bridge migration resources in source/wheels/containers. Make the container model backend explicit rather than install a floating unverified Hermes package.
 - Add Python 3.11–3.14 CI, syntax/regression/build checks, fatal lint, security/dependency/secret scans, least-privilege workflow permissions and build-only ARM64/x86-64 container CI; no automatic image publication.
 - Set example YOLO/hook acceptance off, document explicit-preference preservation, backup/rollback and external-memory migration boundaries, native plugin admission, architecture and deployment acceptance gates.
-- Candidate security/queue/client/context integration remains work in progress; standalone checks are not a final green suite or deployment/live acceptance evidence.
 - Align fresh-install tool grants to `web,vision`, YOLO/hooks off, conversation diagnostics off; document operator-owned per-user policy intersections, optional private profile selection, deny precedence and independent persistence. Native SDK callback modules remain separate from the public CLI path.
-- Metadata version 1.1.0 does not establish a published GHCR image, signed archive or App Store update. Historical 1.0.x release artifacts remain historical; final candidate signing requires new authorized signatures.
 
 ## 1.0.13
 

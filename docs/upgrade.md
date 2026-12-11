@@ -1,8 +1,7 @@
 # Upgrade, backup and rollback
 
-Version 1.1.0 is a development candidate from 1.0.13, not a published release.
-No deployment, service restart, Hermes core update or memory-provider migration
-is authorized by building or testing this branch.
+This guide covers upgrading from 1.0.13 to 1.1.0 while preserving configuration,
+history and external memory stores.
 
 ## Before changing an installation
 
@@ -19,11 +18,11 @@ is authorized by building or testing this branch.
    with a consistent read transaction, not an ordinary copy of a WAL database.
    Restore a separate copy and verify integrity and logical table counts before
    accepting the backup. Include old JSON/JSONL history and AppAPI bot state.
-4. Test the candidate in a new venv/private HOME with a fake Hermes executable.
+4. Test the update in a new venv/private HOME with a fake Hermes executable.
    Install into a new directory rather than replacing a live source checkout.
    Review permission changes, request limits and pending work before switch-over.
 5. Obtain deployment approval, quiesce affected workers/gateway, then switch the
-   service to the candidate. Never automatically repeat interrupted or ambiguous
+   service to the updated installation. Never automatically repeat interrupted or ambiguous
    tool work or delivery; reconcile its receipts with the operator first.
 
 ## Bundled native cron plugin installer
@@ -93,7 +92,7 @@ explicit opt-in and must not silently purge historical conversations.
 
 ## Application rollback and acceptance
 
-Retain the old venv/source and pre-upgrade snapshots. Stop the candidate with
+Retain the old venv/source and pre-upgrade snapshots. Stop the updated service with
 approval, preserve its new state separately, point the service back to the old
 runtime and restore a compatible DB snapshot only after checking whether newer
 writes would be lost. Never attach an old executable to a newer schema blindly.

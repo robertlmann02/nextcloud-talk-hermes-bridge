@@ -1,7 +1,6 @@
 # Security policy and deployment boundaries
 
-MannIndustries Hermes Talk Bridge is MIT-licensed. Candidate versions are not a
-promise of production readiness or a substitute for staging acceptance.
+MannIndustries Hermes Talk Bridge is MIT-licensed.
 
 Do not report exploitable details, tokens or private transcripts in public issues.
 Use the repository's private vulnerability-reporting channel if available; if not,
@@ -41,6 +40,6 @@ See docs/upgrade.md for tested private staging and recovery, power-loss limits,
 existing preference preservation and external-memory migration boundaries.
 Security/queue/client modules require combined integration tests before release.
 No automatic repetition of ambiguous tool actions or outbound messages is safe.
-No candidate App Store signature exists merely because an old signature is tracked:
-re-sign final bytes with authorized material and verify official integrity before
+Historical App Store signatures do not cover modified files:
+sign final bytes with authorized material and verify official integrity before
 submission. CI has read-only repository permissions and no auto-release workflow.

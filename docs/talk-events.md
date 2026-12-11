@@ -59,17 +59,13 @@ started. By default, ignored reactions and participant events produce no message
 Set `TALK_EVENT_NOTIFICATIONS=1` to post a fixed deterministic event-kind notice;
 this still never calls Hermes or forwards event content as instructions.
 
-## Candidate approval status
+## Approval authorization
 
-The behavior below describes the historical 1.0.13 protocol surface. In 1.1.0,
-actor-bound approval, durable queue/runtime routing and public command dispatch
-are integration work in progress. Do not interpret the historical room-only text
-fallback as the candidate's safe authorization contract, or infer native SDK
-callbacks from the presence of callback modules. Candidate acceptance requires
-text and reaction decisions to remain bound to the requesting actor, room,
-run/action, expiry and single use through the actual HTTP/runtime path. Verify
-those negative cases together before staging exposure; standalone helper tests
-are not a deployment guarantee. See [operator policy](operator-policy.md).
+In 1.1.0, text and reaction decisions are bound to the requesting actor or an
+explicit approval administrator, room, run/action, expiry and single use through
+the HTTP/runtime path. The historical 1.0.13 protocol below is retained for
+compatibility reference. SDK callback modules are separate from the public CLI
+transport. See [operator policy](operator-policy.md).
 
 ## Historical reaction approvals (1.0.13)
 

@@ -1,8 +1,7 @@
 # Operator-defined policy and private logging
 
-This is candidate configuration, not evidence of a deployed or fully accepted
-integration. Use isolated staging and verify admission, denial and the selected
-Hermes invocation together before exposing a bot.
+Use isolated staging to verify admission, denial and the selected Hermes
+invocation together before exposing a bot.
 
 ## Admission and least privilege
 
@@ -61,14 +60,14 @@ a new example over the installation.
 `TALK_LOG_CONVERSATIONS=0` is the new-install default. Setting it to `1` opts
 into sensitive conversation diagnostics; review the actual logging call sites
 and protect the bridge state directory using a limited service identity and
-owner-private storage. Candidate metadata logs default to the state's `logs/`
+owner-private storage. Metadata logs default to the state's `logs/`
 directory. An explicitly configured `TALK_BRIDGE_LOG` preserves that metadata
 file location without changing its parent directory permissions; the file remains
 mode 0600 and rotates. Opt-in content logs remain separately under
 `private-content-logs/`. `TALK_BRIDGE_STATE_DIR` (or AppAPI's
 `APP_PERSISTENT_STORAGE`) selects the default state location.
 `TALK_LOG_MAX_BYTES=5242880` and `TALK_LOG_BACKUP_COUNT=3` configure
-candidate diagnostic rotation. Redaction is defense in depth, not a promise that
+diagnostic rotation. Redaction is defense in depth, not a promise that
 all arbitrary user-provided secrets will be recognized.
 
 **Logging off does not mean no conversation persistence.** Bridge queue/results,
@@ -82,7 +81,7 @@ such supported switch.
 
 ## Native SDK status
 
-The candidate includes an opt-in SDK subprocess/callback transport module. Its
+The package includes an opt-in SDK subprocess/callback transport module. Its
 presence and isolated callback tests do **not** wire it into the public bridge's
 CLI execution path. Do not claim native SDK callback approvals, clarification,
 streaming or cancellation end to end until that integration and its authenticated

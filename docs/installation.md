@@ -38,8 +38,7 @@ native dependencies), or build with `--build-arg HERMES_REQUIREMENT='<immutable
 operator-reviewed requirement>'`. `HERMES_BIN` must resolve inside the container;
 a host executable path is not sufficient. Never embed provider credentials in
 build arguments or images. A bridge-only image can answer health but cannot run
-model tasks until this gate is satisfied. No working Hermes version pin is asserted
-for this candidate. Do not publish this image as a ready AppAPI model backend.
+model tasks until a compatible Hermes runtime is configured and tested.
 
 Build verification is separate from real model/Nextcloud acceptance. Container CI
 is build-only for linux/amd64 and linux/arm64; it never auto-publishes. Source and

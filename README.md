@@ -1,7 +1,5 @@
 # Nextcloud Talk Hermes Bridge
 
-**MannIndustries · 1.1.0 candidate (unreleased).** Integration is work in progress: packaging or standalone tests do not establish a green full suite, production readiness, deployment or App Store release. See [upgrade/rollback](docs/upgrade.md), [architecture/status](docs/architecture.md), [security](SECURITY.md) and [installation](docs/installation.md).
-
 
 A small webhook bridge that connects a Nextcloud Talk bot to [Hermes Agent](https://hermes-agent.nousresearch.com/docs).
 
@@ -168,7 +166,7 @@ The bridge handles:
 - `TALK_MEMORY_RETRIEVAL_SCOPE`: `room` by default. Room mode keeps raw indexed Talk messages limited to the current room/session while still allowing durable namespace memories and representation cards. Set to `workspace` only for deliberate cross-room diagnostics.
 - `TALK_APPROVAL_PROMPTS`: optional approval broker. Set to `1` to relay Hermes protected-action prompts into the same Talk room. Approval replies supported: `/approve once`, `/approve session`, `/approve always`, `/deny`, plus simple yes/no aliases. When enabled, the bridge omits `--yolo` so Hermes can request approvals.
 - `TALK_APPROVAL_TIMEOUT`: approval wait timeout in seconds, default `300`; timeout denies fail-closed.
-- `TALK_APPROVAL_ADMIN_ACTORS`: optional exact raw actor-ID allowlist for reaction approval controls; the originating actor is otherwise required. The 1.0.13 text path was only room-bound; do not expose that legacy behavior to untrusted participants. Candidate actor binding requires regression verification before deployment.
+- `TALK_APPROVAL_ADMIN_ACTORS`: optional exact raw actor-ID allowlist for reaction approval controls; the originating actor is otherwise required. Text and reaction approval decisions require the initiating actor or an explicitly configured approval administrator, with room, request, expiry and single-use checks.
 - `TALK_EVENT_NOTIFICATIONS`: `0` by default; optional deterministic notices for supported typed reaction/participant events, never an instruction to start Hermes.
 
 Detailed configuration, security boundaries, and limitations:

@@ -1,4 +1,4 @@
-# Architecture and candidate status
+# Architecture
 
 ```mermaid
 flowchart LR
@@ -15,14 +15,11 @@ flowchart LR
   D --> T
 ```
 
-This diagram describes integration responsibilities, not a claim that every
-candidate seam has passed deployment acceptance. `bridge.py` remains the public
-entrypoint/orchestration compatibility layer. Focused security/permissions,
-approvals, events, queue/database, client and context modules are candidate
-implementation seams. Their tests, caller wiring and error-path coverage must be
-verified together; standalone module tests are insufficient. Historical features
-include signed messaging, context, media, reaction approvals, lifecycle and native
-cron delivery; they must not be marketed as newly invented by this candidate.
+`bridge.py` is the public entrypoint and orchestration compatibility layer.
+Focused modules cover security/permissions, approvals, events, queue/database,
+subprocess transport and context. Signed messaging, context, media, reaction
+approvals, lifecycle and native cron delivery remain supported. Test caller wiring
+and error paths together when adapting the bridge to a custom deployment.
 
 The durable queue must atomically deduplicate and enqueue, bound global workers
 and preserve per-room order. Previously running ambiguous/non-idempotent work
@@ -60,5 +57,5 @@ remain active. No module should need to start a real gateway during unit tests.
 - **Live verified:** real authenticated Talk/Hermes/memory/scheduling/media behavior
   and destination receipt verified on that deployment.
 
-This candidate's local packaging/installer verification does not imply deployed,
-live-verified, signed, App Store-approved or published status.
+Packaging, installation, live deployment and App Store signing are separate
+verification steps.

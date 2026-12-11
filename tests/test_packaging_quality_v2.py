@@ -15,7 +15,7 @@ class PackagingQualityTests(unittest.TestCase):
         cls.project = tomllib.loads((ROOT / 'pyproject.toml').read_text())
         cls.info = ET.parse(ROOT / 'appinfo/info.xml').getroot()
 
-    def test_candidate_versions_agree(self):
+    def test_versions_agree(self):
         version = self.project['project']['version']
         self.assertEqual(version, '1.1.0')
         self.assertEqual(self.info.findtext('version'), version)
@@ -28,7 +28,7 @@ class PackagingQualityTests(unittest.TestCase):
         self.assertEqual(self.project['project']['license-files'], ['LICENSE'])
         self.assertEqual(self.info.findtext('licence'), 'MIT')
         self.assertIn('MIT License', (ROOT / 'LICENSE').read_text())
-        self.assertIn('MannIndustries', (ROOT / 'README.md').read_text())
+        self.assertIn('MannIndustries', (ROOT / 'SECURITY.md').read_text())
         self.assertEqual(self.info.findtext('author'), 'Robert Mann')
 
     def test_runtime_has_no_python_dependencies(self):
@@ -76,9 +76,11 @@ class PackagingQualityTests(unittest.TestCase):
         self.assertIn('contents: read', ci)
         self.assertIn('Installed-wheel resources', ci)
 
-    def test_docs_distinguish_candidate_and_policy(self):
+    def test_docs_preserve_presentation_and_policy(self):
         readme = (ROOT / 'README.md').read_text()
-        self.assertIn('candidate (unreleased)', readme)
+        self.assertTrue(readme.startswith('# Nextcloud Talk Hermes Bridge\n'))
+        for path in ['README.md', 'CHANGELOG.md']:
+            self.assertNotRegex((ROOT / path).read_text(), r'(?i)unreleased|work in progress')
         self.assertNotIn('default `HERMES_TOOLSETS` includes `skills`', readme)
         policy = (ROOT / 'docs/operator-policy.md').read_text()
         for token in ['TALK_POLICY_USERS', 'intersection', 'profile', 'administrators',

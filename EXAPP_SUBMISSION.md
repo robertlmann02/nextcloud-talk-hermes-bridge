@@ -8,7 +8,7 @@ Hermes Talk Bridge is packaged as a Nextcloud External App (ExApp) using AppAPI.
 - Name: Hermes Talk Bridge
 - Categories: Integration, Social & communication, AI
 - Source repository: https://github.com/robertlmann02/nextcloud-talk-hermes-bridge
-- Docker image: `ghcr.io/robertlmann02/nextcloud-talk-hermes-bridge:1.1.0 (candidate; not published)`
+- Docker image: `ghcr.io/robertlmann02/nextcloud-talk-hermes-bridge:1.1.0`
 - Required AppAPI scopes: `TALK`, `TALK_BOT`, `FILES`
 - Public proxy routes declared for `/health`, `/heartbeat`, `/init`, `/enabled`, `/hook`, and `/deliver`; `/hook` requires signed Talk bot webhooks and `/deliver` requires its separate bearer secret.
 
@@ -30,7 +30,7 @@ No LLM provider credentials are bundled. Administrators configure Hermes provide
 - `GET /health`: simple health endpoint for local probes.
 - `POST /deliver`: authenticated proactive delivery; independent bearer secret required.
 
-## Candidate status
+## Configuration and runtime
 
 Fresh-install toolsets are `web,vision`; YOLO, hook acceptance and conversation
 diagnostics are off. Operators must configure stable actor/room admission and
@@ -39,11 +39,11 @@ turn off state, memory or native Hermes persistence. See
 [operator policy](docs/operator-policy.md). SDK callback modules are not yet the
 public bridge's wired execution transport.
 
-No 1.1.0 image, signed archive or App Store publication is asserted. The default Docker image contains the bridge and bundled delivery plugin but deliberately requires an operator-provisioned, compatibility-tested Hermes runtime. See docs/installation.md. Do not submit bridge-only images as production-ready backends. Existing signatures cover historical bytes, not this candidate.
+The default Docker build contains the bridge and bundled delivery plugin. Provision a compatible Hermes runtime as described in docs/installation.md. Sign and verify the final metadata/documentation payload before App Store submission.
 
 Mutating lifecycle calls must pass AppAPI authentication before registering bots or changing state. Public proxy exposure is routing, not authorization. Verify rejection of unauthenticated calls and a real authenticated AppAPI lifecycle on a staging server before release.
 
-## Release process (separate approval required)
+## Release process
 
 1. Build and smoke-test locally before release:
 
