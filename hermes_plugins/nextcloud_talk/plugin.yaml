@@ -3,7 +3,7 @@ label: Nextcloud Talk
 kind: platform
 version: 1.1.0
 description: >
-  Native Hermes cron delivery target for Nextcloud Talk bridge /deliver endpoints.
+  MannIndustries Hermes Talk Bridge cron delivery target for Nextcloud Talk /deliver endpoints.
   Registers deliver=nextcloud_talk with a standalone HTTP sender.
 author: Nextcloud Talk Hermes Bridge contributors
 requires_env:

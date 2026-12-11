@@ -1,6 +1,7 @@
 FROM python:3.11-slim
 
 LABEL org.opencontainers.image.title="MannIndustries Hermes Talk Bridge" \
+      org.opencontainers.image.description="Independent MannIndustries integration connecting Nextcloud Talk with Hermes Agent" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.version="1.1.0"
 

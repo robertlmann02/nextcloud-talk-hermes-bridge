@@ -85,7 +85,7 @@ class PackagingQualityTests(unittest.TestCase):
         policy = (ROOT / 'docs/operator-policy.md').read_text()
         for token in ['TALK_POLICY_USERS', 'intersection', 'profile', 'administrators',
                       'Logging off does not mean no conversation persistence',
-                      'do **not** wire it']:
+                      'It is not selected by the public CLI execution path.']:
             self.assertIn(token, policy)
 
     def test_systemd_private_files_and_no_auto_bypass(self):

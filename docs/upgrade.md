@@ -1,4 +1,6 @@
-# Upgrade, backup and rollback
+# Upgrade, backup, and rollback
+
+[Back to README](../README.md) · [Installation](installation.md) · [Privacy](privacy.md)
 
 This guide covers upgrading from 1.0.13 to 1.1.0 while preserving configuration,
 history and external memory stores.
@@ -82,13 +84,14 @@ from plugin listing, file installation, health or a manual `/deliver` call.
 
 ## State and external-memory boundary
 
-Bridge-owned schema migrations must be versioned/recoverable and operate on the
-bridge DB only. Existing Hermes/local SQLite/Mann_Memory provider databases,
+Bridge-owned schema migrations operate on the bridge database only.
+Existing Hermes and compatible local-memory databases,
 OAuth caches, personas and native session stores are separate projects: this
 installer does not migrate, reset, replace or repair them. Preserve configured
 provider paths and namespace grants. Namespace prefixes on new message IDs do
-not by themselves authorize deleting or rewriting older rows. Retention is an
-explicit opt-in and must not silently purge historical conversations.
+not by themselves authorize deleting or rewriting older rows. History trimming is an explicit opt-in. The public runtime does not automatically
+prune queue records; do not rely on validated retention settings as expiry guarantees.
+See [privacy](privacy.md#retention-and-removal).
 
 ## Application rollback and acceptance
 

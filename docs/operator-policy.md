@@ -1,4 +1,6 @@
-# Operator-defined policy and private logging
+# Operator policy and logging
+
+[Back to README](../README.md) · [Configuration](configuration.md) · [Privacy](privacy.md)
 
 Use isolated staging to verify admission, denial and the selected Hermes
 invocation together before exposing a bot.
@@ -15,12 +17,12 @@ the authenticated event adapter, not a guessed `users/` prefix.
 Example with synthetic identifiers (replace these locally):
 
 ```sh
-HERMES_PROFILE=assistant
+HERMES_PROFILE=default
 HERMES_TOOLSETS=web,vision
-TALK_AUTHORIZED_USERS=alice,bob
-TALK_ALLOWED_ROOMS=example-room
-TALK_POLICY_ROUTES='{"example-room":{"users":["alice","bob"],"tools":["web","vision"]}}'
-TALK_POLICY_USERS='{"alice":{"tools":["web"],"profile":"assistant-alice"},"bob":{"tools":["web","vision"]}}'
+TALK_AUTHORIZED_USERS=example-user
+TALK_ALLOWED_ROOMS=example-room-token
+TALK_POLICY_ROUTES='{"example-room-token":{"users":["example-user"],"tools":["web","vision"]}}'
+TALK_POLICY_USERS='{"example-user":{"tools":["web"],"profile":"example-user-profile"}}'
 ```
 
 `TALK_POLICY_ROUTES` is an operator-owned JSON object keyed by exact room token;
@@ -58,8 +60,7 @@ a new example over the installation.
 ## Diagnostics versus persisted conversations
 
 `TALK_LOG_CONVERSATIONS=0` is the new-install default. Setting it to `1` opts
-into sensitive conversation diagnostics; review the actual logging call sites
-and protect the bridge state directory using a limited service identity and
+into sensitive conversation diagnostics. Protect the bridge state directory using a limited service identity and
 owner-private storage. Metadata logs default to the state's `logs/`
 directory. An explicitly configured `TALK_BRIDGE_LOG` preserves that metadata
 file location without changing its parent directory permissions; the file remains
@@ -75,15 +76,12 @@ room context, configured local memory, media caches and native Hermes session or
 provider logs have independent storage and retention. Rotation of one diagnostic
 file does not delete them. Inventory each path before enabling logging or setting
 retention; never publish these stores in reports, wheels, Docker contexts or Git.
-Keep operator evidence and raw scan output in private operations reports outside
-the checkout. Do not invent an environment switch to disable stores that have no
-such supported switch.
+Keep diagnostic exports outside the checkout and share only sanitized records.
+See [privacy](privacy.md) for storage, retention, and removal limits.
 
-## Native SDK status
+## Public transport boundary
 
-The package includes an opt-in SDK subprocess/callback transport module. Its
-presence and isolated callback tests do **not** wire it into the public bridge's
-CLI execution path. Do not claim native SDK callback approvals, clarification,
-streaming or cancellation end to end until that integration and its authenticated
-Talk behavior are actually exercised. No public SDK transport-selection setting
-is asserted by this documentation.
+The package includes an opt-in SDK subprocess/callback transport module. It is not selected by the public CLI execution path. Native SDK callback
+approvals, clarification, and streaming are therefore not enabled public
+features. Public approvals use the CLI broker; job cancellation requests have
+the settlement limits described in [events and controls](talk-events.md).

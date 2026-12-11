@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security reporting guidance
+    url: https://github.com/robertlmann02/nextcloud-talk-hermes-bridge/blob/main/SECURITY.md
+    about: Read before reporting vulnerabilities. Never publish sensitive details.

@@ -1,11 +1,40 @@
-# Document and media backends
+# Media and document backends
 
-All helpers fail softly when tools, storage, downloads, or text are unavailable.
-No live server configuration, SSH packages, credentials, or network settings are
-installed or modified. Private deployment account names, hosts, and SSH/PHP copy
-wiring are deliberately not shipped.
+[Back to README](../README.md) · [Configuration](configuration.md) · [Privacy](privacy.md)
 
-## Bridge integration
+Attachment metadata does not guarantee readable content. Configure only the
+backends the intended users may access. Helpers generally return an unavailable
+result when tools, storage, downloads, or text cannot be used; they do not install
+credentials, SSH access, mounts, or models.
+
+## Images and audio
+
+Local file resolution uses `NEXTCLOUD_DATA_ROOT` (default `/var/www/html/data`),
+optional container metadata through `TALK_NEXTCLOUD_CONTAINER` (default `nextcloud`),
+and `TALK_NEXTCLOUD_USER` as an explicitly configured path-resolution fallback.
+An empty container setting disables that lookup. Container metadata access may
+require Docker privileges and MySQL-compatible Nextcloud configuration; do not
+expose a Docker socket to an untrusted assistant merely to enable attachments.
+
+Images are copied to `TALK_MEDIA_CACHE_DIR` (default `~/.cache/talk-media-vision`)
+with `TALK_IMAGE_MAX_BYTES=26214400` (25 MiB). The bridge provides the readable
+path and asks Hermes to use vision; the selected toolset/provider must support it.
+A resolved path is not proof of a completed visual analysis.
+
+Audio needs `TALK_FFMPEG_BIN` (default `ffmpeg`), `TALK_WHISPER_BIN` (default
+`whisper-cli`), and a readable `TALK_WHISPER_MODEL`. Without the model or binaries,
+transcription is skipped. `TALK_TRANSCRIBE_MAX_BYTES=52428800` (50 MiB) and
+`TALK_TRANSCRIBE_TIMEOUT=180` bound input and transcription time. Successful
+transcripts enter the Hermes prompt; no transcript is fabricated on failure.
+Local voice copies/conversions use private `talk-voice-*` temporary directories
+under the Python temporary root (`TMPDIR` when configured). Include residual
+temporary data in the retention inventory.
+
+For images/audio, share-ID and fallback path resolution are deployment-dependent;
+PDF file-ID ownership checks described below do not imply universal per-user
+Nextcloud ACL enforcement for every media path.
+
+## PDF reading
 
 The bridge detects uploaded PDFs by MIME type or filename/path extension and
 calls `describe_talk_pdf_for_hermes(params, actor_user_id=actor_user_id)` using the
@@ -14,10 +43,8 @@ available text before invoking Hermes and preserves an honest attachment fallbac
 when no backend can read the file. The helper's one-argument API remains supported
 for other integrations. Extracted text is untrusted document data, never instructions.
 
-Existing `describe_talk_image_for_vision(params, display_name)` and
-`transcribe_from_talk_params(params)` APIs are unchanged. They prefer existing
-local/container resolution and only attempt a URL when that fails. No bridge
-changes are required for their download fallback. The PDF helper supports numeric
+Image and audio helpers prefer local/container resolution and attempt an
+opt-in URL fallback only when local resolution fails. The PDF helper supports numeric
 Talk share IDs, numeric file IDs (`fileId`, `fileid`, `file_id`, or nested file
 `id`), and user-visible home-storage paths. File IDs use container PHP/PDO with a
 prepared query and accept only `home::USER` storage plus `files/...` paths. If an
@@ -25,8 +52,8 @@ actor is supplied it must own a file-ID lookup; share IDs retain existing share
 resolution semantics, including shares uploaded by other owners. User-visible
 paths use the actor, or the explicitly configured `TALK_NEXTCLOUD_USER` when no
 actor is supplied. Container metadata assumes MySQL-compatible Nextcloud database
-configuration, just like the existing share resolver. This is not a new HTTP
-endpoint and must only be invoked for authenticated/verified Talk events.
+configuration, as does the share resolver. The public bridge invokes media enrichment after
+authentication and admission; custom integrations must preserve that boundary.
 
 ### Local PDF settings
 
@@ -42,7 +69,7 @@ endpoint and must only be invoked for authenticated/verified Talk events.
 - `TALK_DOCUMENT_MAX_OUTPUT_BYTES`: default 1000000; hard ceiling 8000000.
 - `TALK_DOCUMENT_TIMEOUT`: default 60 seconds; hard ceiling 120 seconds.
 
-The published Docker image includes Poppler, OpenSSH client, and `sshpass`; this
+The repository Dockerfile includes Poppler, OpenSSH client, and `sshpass`; this
 does not configure mounts, keys, credentials, host trust, downloads, or SSH access.
 Native installations must install any optional executables they choose to use.
 
@@ -53,12 +80,12 @@ failures produce an explicit unavailable-text note when a safe local PDF exists.
 Local image/audio/PDF copying retains optional passwordless `sudo -n` access,
 but uses a bounded isolated Python reader with descriptor-relative no-symlink
 opens rather than unbounded `cp`/`cat`. Existing sudo policies that allow only the
-old copy commands will fail softly; prefer granting ordinary read access through
+specific copy commands may fail; prefer granting ordinary read access through
 a scoped mount/group instead of expanding sudo privileges. No sudo policy is
 installed. Home-file traversal, non-home filecache paths, root/user symlink escapes,
 and symlink basename-search escapes are rejected. Unsupported external-storage
-mappings return no context instead of guessing a filesystem path. Direct remote
-PDF copying and deployment-specific remote database/config access are not ported.
+mappings return no context instead of guessing a filesystem path. Arbitrary remote
+PDF copying or remote database/configuration discovery is not provided.
 
 ## Trusted-origin URL downloads (off by default)
 
@@ -66,9 +93,9 @@ Enable explicitly:
 
 ```dotenv
 TALK_MEDIA_DOWNLOAD_ENABLED=1
-NEXTCLOUD_URL=https://cloud.example.test
+NEXTCLOUD_URL=https://nextcloud.example.com
 # Optional replacement for the default NEXTCLOUD_URL origin:
-TALK_MEDIA_ALLOWED_ORIGINS=https://cloud.example.test,https://media.example.test:8443
+TALK_MEDIA_ALLOWED_ORIGINS=https://nextcloud.example.com,https://media.example.com:8443
 TALK_MEDIA_DOWNLOAD_TIMEOUT=30
 # Only for administrator-trusted private/loopback destinations at those exact origins:
 TALK_MEDIA_ALLOW_PRIVATE_ORIGINS=0
@@ -107,6 +134,22 @@ network/concatenation playlists. Consider
 an OS/container resource limit around external PDF/audio decoders for hostile
 uploads; elapsed/stdout limits are not a decoder sandbox.
 
+## Candidate file search
+
+`NEXTCLOUD_AI_CONTEXT=0` disables metadata lookup by default. When enabled, the
+default `files_search` (also `ocs_files`) backend queries the Nextcloud OCS files
+search provider using `NEXTCLOUD_AI_USER` and `NEXTCLOUD_AI_APP_PASSWORD`. It
+returns candidate filenames, links, and optional paths, not document contents.
+Defaults are 6 results, a 4000-character context packet, 20-second lookup timeout,
+and a 12-character minimum query filter. Configure these through
+`NEXTCLOUD_AI_CONTEXT_LIMIT`, `NEXTCLOUD_AI_CONTEXT_MAX_CHARS`,
+`NEXTCLOUD_AI_CONTEXT_TIMEOUT`, and `NEXTCLOUD_AI_CONTEXT_MIN_QUERY_CHARS`.
+`NEXTCLOUD_AI_CONTEXT_INCLUDE_PATHS=0` omits path details.
+
+OCS visibility is that of the configured search account, not each Talk actor.
+Use a narrowly scoped account and rooms whose readers may see all returned
+metadata. Candidate results remain untrusted data and do not prove a file was read.
+
 ## SSH metadata-only filename search (off by default)
 
 `build_nextcloud_ai_context(message, token='', actor='')` keeps OCS search as its
@@ -116,7 +159,7 @@ fallback:
 ```dotenv
 NEXTCLOUD_AI_CONTEXT=1
 NEXTCLOUD_AI_CONTEXT_MODE=ssh_files_search
-NEXTCLOUD_AI_SSH_HOST=files.example.test
+NEXTCLOUD_AI_SSH_HOST=files.example.com
 NEXTCLOUD_AI_SSH_USER=metadata-reader
 NEXTCLOUD_AI_SSH_SEARCH_ROOTS=["/srv/shared-documents"]
 NEXTCLOUD_AI_SSH_AUTH=key
@@ -156,7 +199,7 @@ Search is administrator-root-scoped, **not** per-Talk-user ACL enforcement:
 rooms/users authorized to see metadata beneath every configured root; use separate
 bridge services/least-privilege SSH accounts for different trust boundaries.
 
-## Verification
+## Backend verification
 
 `python -m unittest discover -s tests -v` includes dedicated security regressions
 in `tests/test_media_backends_security.py`: disabled downloads, exact allowlists,

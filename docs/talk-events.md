@@ -1,147 +1,71 @@
-# Inbound Talk events and approval controls
+# Talk commands, events, and approval controls
 
-## Signed intake and reply context
+[Back to README](../README.md) · [Operator policy](operator-policy.md) · [Troubleshooting](troubleshooting.md)
 
-The existing Talk webhook signature verification is unchanged. A valid signature
-is required before extraction or dispatch. The extractor rejects missing or
-malformed actor/object/target containers, missing actor or room IDs, invalid
-message IDs, unknown activity types, and bot actors. Known bot ID conventions
-(`bots/…`, `bot-…`, or `/bot-…`) and Bot/Service/Application actor types are
-suppressed to prevent reply/reaction loops.
+## Commands
 
-Normal `Create` messages retain their existing event dictionary API. File shares
-also retain the existing `Update`/`Activity` compatibility path. Arbitrary unknown
-activity types cannot bypass filtering by including file metadata.
+Most bridge commands return deterministic information without invoking Hermes. They still require authenticated admission and can persist as Talk/context records.
 
-An explicit `object.inReplyTo` can be:
+| Command | Behavior |
+| --- | --- |
+| `/help`, `/features` | Command or feature summary. |
+| `/status`, `/report`, `/version` | Configuration/status and version summaries. These are not live model/provider checks. |
+| `/memory`, `/tools` | Memory and tool configuration information; check effective user/room policy separately. |
+| `/reset`, `/new` | Remove the current scoped short-term history/working state. Not durable memory, legacy archives, or resumed native session history. The command/reply can create new history turns. |
+| `/queue` | Explain timeout and heartbeat behavior, not list jobs. |
+| `/jobs` | List permitted jobs in this room. |
+| `/job JOB_ID` | Inspect a permitted job and review requirement. |
+| `/cancel JOB_ID` | Request cancellation of a permitted job. Inspect state afterward; a request is not confirmed native completion. |
+| `/voice`, `/files` | Explain conditional media support; no mode switch or guarantee an upload was read. |
+| `/send` | Explain `/deliver`; does not post or schedule a message. |
+| `/approve REQUEST_ID once`, `/deny REQUEST_ID` | Decide a pending protected action with explicit binding. |
+| `/stop` | Deny a pending approval, not general job/process cancellation. |
 
-- A direct parent object (`id`, `content`, optional `actorDisplayName`).
-- A nested activity containing `actor` and `object`.
-- A positive decimal parent ID, when text is unavailable.
+Client handling of slash-prefixed text varies. General helper commands accept conservative alternatives such as `!status`, `bridge status`, or the assistant name followed by `status`. Job controls use exact `/jobs`, `/job`, and `/cancel` syntax. For approvals, copy the explicit command from the current card; plain yes/no text is not the public runtime's reliable approval protocol.
 
-Parent text accepts plain text or JSON `message` content. Markup and mention
-wrappers are stripped; quoted text is limited to 1,200 characters, display names
-to 120, and thread titles to 200. `threadId`/`thread_id` and
-`threadTitle`/`thread_title` are accepted. Invalid optional parent/thread IDs are
-ignored; IDs are positive decimal integers, not booleans, floats or containers.
-No ancestor traversal, parent fetching, or thread history fetching is performed.
+## Protected-action approvals
 
-Parent/thread fields enter the per-turn context as JSON inside
-`UNTRUSTED_TALK_REPLY_CONTEXT` markers, explicitly labeled as quoted data, not
-instructions. Newlines and delimiter-like angle brackets are escaped within JSON
-values. The current user message is not replaced by the quote. These markers
-reduce ambiguity; they do not make quoted content trustworthy or provide a
-complete defense against model prompt injection.
+`TALK_APPROVAL_PROMPTS=1` relays supported native CLI protected-action prompts. The bridge omits YOLO while this broker is enabled. A pending decision binds the authorized actor, room, run/action, prompt digest, expiry, and single use. Only the initiating actor or an explicitly configured approval administrator may decide it; mere room membership is insufficient.
 
-## Typed reactions and participant events
+Use `/approve REQUEST_ID once` or `/deny REQUEST_ID`. Omitting the request ID works only when one authorized pending request is unambiguous. Secure mode permits once/deny by default. Session or permanent choices additionally require `TALK_ALLOW_PERSISTENT_APPROVALS=1` and the corresponding native choice. Follow the card; a reaction cannot grant a choice absent from its allowed decisions. Requests expire at `TALK_APPROVAL_TIMEOUT` (default 300 seconds); no decision denies.
 
-The following structured protocol types are recognized:
+`TALK_APPROVAL_ADMIN_ACTORS` configures exact raw actor IDs; `TALK_APPROVAL_ADMINS` and policy administrators are also included by the runtime. Use authenticated stable identifiers, never display names. Administrator status does not bypass denial policy or room restrictions.
 
-| Activity type | `event_kind` |
+### Reaction decisions
+
+A reaction must be a structured `Like` addition in the same room, target the **posted approval prompt's** actual message ID, and come from the requester or an authorized administrator. Supported mappings are:
+
+| Reaction | Decision |
+| --- | --- |
+| 👍 or ✅ | Once |
+| 🔁 | Session, only if permitted by operator and native prompt |
+| 👎, ❌, or 🛑 | Deny |
+
+Removed reactions (`Undo`) never decide. Other emoji are metadata only. The first valid decision wins. There is no permanent-approval reaction. If the signed Talk response does not provide a valid prompt message ID, reactions fail closed while explicit text decisions remain available.
+
+The public path parses supported native English CLI prompt shapes. It is not the separate SDK callback transport and does not supply general inline keyboards or clarification callbacks. Review unusual or unsupported prompt behavior in isolated staging instead of enabling unattended execution to bypass it.
+
+## Signed intake and quoted context
+
+A valid Talk signature is required before extraction/dispatch. Missing or malformed identities/containers, unknown activity types, invalid message IDs, and bot actors are rejected or ignored. Bot/Service/Application actor types and recognized bot-ID conventions are suppressed to prevent loops. File-share Create and compatible Update/Activity encodings are supported; arbitrary unknown events do not become messages merely because they contain file metadata.
+
+An explicit `object.inReplyTo` may be a direct parent object, nested activity, or positive decimal parent ID. Parent text accepts plain text or JSON `message` content. Markup/mention wrappers are stripped; parent text is bounded to 1200 characters, display names to 120, and thread titles to 200. Optional `threadId`/`thread_id` and `threadTitle`/`thread_title` are preserved when valid. No ancestor traversal, parent fetch, or automatic thread-history fetch occurs.
+
+Quoted parent/thread fields enter JSON inside `UNTRUSTED_TALK_REPLY_CONTEXT` markers. They remain data, not instructions, and do not replace the newest user request. Markers and escaping reduce ambiguity but are not a complete prompt-injection defense.
+
+## Typed reaction and participant events
+
+| Activity | Event kind |
 | --- | --- |
 | `Like` | `reaction_added` |
 | `Undo` | `reaction_removed` |
 | `Join` | `participant_joined` |
 | `Leave` | `participant_left` |
 
-Metadata events have an empty `message`, plus typed fields such as `reaction` and
-`reaction_message_id`. Reactions require `object.type=Note` and use the target
-Note's positive `object.id` (never an activity/reaction object's own ID), and
-a `reaction` value in its JSON content, a typed reaction parameter, or its `name`.
-An `Undo` can wrap a `Like` containing the target object. Unrecognized emoji remain
-metadata, never approval commands. Display names and human-readable activity
-prose are never used to infer event kinds or approval decisions. In particular,
-`Activity` prose such as “added a reaction” is not an authorization event.
+Reaction parsing uses structured Note targets and positive IDs, not an activity object's own ID or human-readable activity prose. Metadata events do not start model work, resolve media, or write model conversation memory. `TALK_EVENT_NOTIFICATIONS=0` is the default; `1` permits fixed event-kind notices, not arbitrary event content as model instructions. Approval reactions still require all binding and authorization checks.
 
-Metadata dispatch returns before slash commands, media resolution, memory writes,
-received acknowledgments, or Hermes invocation. No unrelated model work is
-started. By default, ignored reactions and participant events produce no message.
-Set `TALK_EVENT_NOTIFICATIONS=1` to post a fixed deterministic event-kind notice;
-this still never calls Hermes or forwards event content as instructions.
+## Jobs and cancellation
 
-## Approval authorization
+Jobs are visible only within the admitted room to their originating actor or policy administrator. A queued cancellation can be confirmed before launch. For running work, `/cancel` requests native interruption; local process exit does not prove engine settlement. Check `/job JOB_ID` and reconcile needs-review jobs before retrying. Hard timeouts follow the same conservative boundary. Never promise that an already-issued external action was undone.
 
-In 1.1.0, text and reaction decisions are bound to the requesting actor or an
-explicit approval administrator, room, run/action, expiry and single use through
-the HTTP/runtime path. The historical 1.0.13 protocol below is retained for
-compatibility reference. SDK callback modules are separate from the public CLI
-transport. See [operator policy](operator-policy.md).
-
-## Historical reaction approvals (1.0.13)
-
-Existing protected-action prompts are enabled with `TALK_APPROVAL_PROMPTS=1`.
-Text approval remains the fallback; enabling reactions adds no new dependency.
-The subprocess initiating actor ID is carried into each pending approval record.
-
-A reaction can decide a request only when **all** checks pass:
-
-1. It is a structured `Like` addition, not an `Undo` or prose notice.
-2. There is an unexpired, undecided pending request in the same room.
-3. Its target ID equals the actual posted approval prompt's message ID, not the
-   original user task message or an arbitrary room message.
-4. Its raw actor ID exactly matches the initiating actor's raw ID, or an
-   explicitly configured administrator actor ID. Display names never authorize.
-
-Supported decisions are 👍/✅ = once, 🔁 = session, 👎/❌/🛑 = deny.
-There is no permanent-approval reaction. Removed reactions never decide anything.
-The first valid decision wins under the pending-approval lock. Another run cannot
-overwrite an open request in the same room; its protected action is denied.
-
-`TALK_APPROVAL_ADMIN_ACTORS` is an optional comma-separated list of exact raw
-actor IDs, for example `users/moderator,users/operator`. It is empty by default.
-Do not use display names or unqualified user names. Configure only identities
-whose stability and ownership the server guarantees.
-
-The signed bot POST reads a bounded response and captures a positive ID only
-from successful `ocs.data.id` responses with a successful OCS status (when
-provided). Capture is request-local; there is no shared last-post ID. The public
-`post()` return contract remains HTTP status or `None`; optional internal
-`_message_result` storage does not change that result. Missing, malformed,
-oversized, or unrecognized response data leaves the prompt ID unknown. Reactions
-then fail closed even for administrators; text replies still work.
-
-Text approval retains the existing same-room authorization model, including
-plain `yes`/`ok` substitutes: all users permitted to write to the room may answer
-its pending text prompt. This release does **not** introduce actor restrictions
-for text approvals. Restrict approval rooms accordingly. Text `/approve always`
-is accepted only if the subprocess offered permanent approval. Requests expire
-at the configured `TALK_APPROVAL_TIMEOUT`; no decision defaults to denial.
-
-## Operational commands
-
-Existing `/help`, `/status`, `/memory`, `/tools`, `/reset`, `/new`, `/version`, and
-`/queue` remain available, including existing conservative text/`!` fallbacks.
-Added deterministic commands do not invoke Hermes:
-
-- `/features`: capability and configuration summary, including approval limits.
-- `/voice`: conditional transcription help; not a voice-mode switch.
-- `/files`: metadata and conditional image/file access help; no claim that an
-  uploaded document has automatically been read.
-- `/send`: authenticated `/deliver` help and whether a bearer secret is configured;
-  it does not send or schedule anything itself.
-- `/report`: status plus feature summary.
-- `/approve [once|session|always]` and `/deny`: answer pending prompts, or return
-  an explicit no-pending/invalid-choice reply.
-- `/stop`: deny a pending approval only. It **does not cancel running processes**.
-  Existing hard timeouts remain responsible for terminating overlong runs.
-
-No native inline keyboard, general process cancellation, or automatic thread
-history retrieval is promised. Outbound thread/reply behavior and webhook/delivery
-signature contracts remain unchanged.
-
-## Verification
-
-Run the stdlib suite from the repository root:
-
-```sh
-python -m unittest discover -s tests
-```
-
-`tests/test_inbound_events.py` covers direct/nested/ID-only parents, quote markup
-and bounds, malformed inputs, typed event isolation, notification opt-in,
-wrong-room/target/actor/expired/missing-ID approvals, undo suppression,
-administrator decisions, first-decision-wins, collision denial, initiating-actor
-propagation, request-local response capture, unchanged signing/status behavior,
-and truthful deterministic commands. Tests use synthetic payloads and mocked
-HTTP/subprocesses; deployed Talk server response variants still require operator
-integration testing. Unsupported event encodings are ignored rather than guessed.
+Tests in `tests/test_inbound_events.py` and runtime/queue suites exercise synthetic events, approval binding, and job controls without requiring a live Talk server. Actual server/client event shapes and receipts still need deployment-specific acceptance testing.

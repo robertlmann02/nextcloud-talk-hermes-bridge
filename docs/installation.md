@@ -1,61 +1,104 @@
-# Installation methods and compatibility gates
+# Installation and deployment
+
+[Back to README](../README.md) · [Configuration](configuration.md) · [Troubleshooting](troubleshooting.md)
+
+## Prepare the environment
+
+Use a dedicated Linux/POSIX service account and Python 3.11+. Install and configure Hermes separately, including its chosen model, accounts, profile, and tools. Confirm the executable supports the bridge's query-file/one-shot/quiet CLI invocation; a `hermes` executable on PATH alone does not establish compatibility.
+
+Before exposing a bot, prepare exact user and room grants, separate secrets, a TLS reverse proxy, and private persistent storage. Review [operator policy](operator-policy.md) and [privacy](privacy.md). Existing deployments should follow [upgrade and rollback](upgrade.md), not copy a new environment over current settings.
 
 ## Source / Python package
 
-Python 3.11+ is required. Use a dedicated virtual environment (`python3 -m venv
-.venv`, activate it, then `python -m pip install .` or `-e .` for development).
-A wheel install includes the sibling `hermes_plugins.nextcloud_talk` package and
-its manifest plus bridge migration resources; the cron installer needs neither
-an editable checkout nor a separate download. The bridge runtime itself uses
-standard-library Python; Hermes and optional media tools are separate dependencies.
-Do not replace existing configuration with examples. Protect secrets using
-`umask 077`; use the README's non-overwriting example-copy command only for a new
-installation. Set `HERMES_BIN` to the intended compatible executable and verify
-its actual profile and transport before exposing the bridge.
+```bash
+git clone https://github.com/robertlmann02/nextcloud-talk-hermes-bridge.git
+cd nextcloud-talk-hermes-bridge
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+test -e .env || (umask 077; cp .env.example .env)
+```
 
-## systemd
+Use `python -m pip install -e .` instead for development. A wheel includes the delivery plugin and manifest plus bridge migration resources; the cron installer does not require an editable checkout. No mandatory third-party Python runtime dependency is declared for the bridge. Hermes, media binaries, and build/development dependencies are separate.
 
-The user-unit template assumes `~/nextcloud-talk-hermes-bridge/.venv` and a
-protected `.env` in that checkout. Review paths before installation. It uses
-owner-private file creation, no-new-privileges, control-group stop and restart on
-failure. `NoNewPrivileges` can intentionally block sudo-based media helpers;
-prefer a least-privilege mounted source or review a narrowly scoped override.
-It does not sandbox every Hermes tool. Service installation/reload/restart needs
-separate operator authorization, particularly for an existing deployment.
+Edit `.env` with actual paths, credentials, and exact stable actor IDs and room tokens. The bridge reads its process environment, not `.env` directly. A systemd EnvironmentFile can load this template; before shell sourcing it, quote whitespace, shell metacharacters, and JSON. See the [README foreground launch](../README.md#quick-start).
 
-## Docker / AppAPI
+Set `TALK_BRIDGE_BIND=127.0.0.1` explicitly for a host-local reverse proxy. The runtime fallback without an explicit address is all interfaces. Expose only required routes through TLS; do not publish administrative diagnostics casually.
 
-The Dockerfile includes both bridge and sibling delivery plugin and runs as UID
-10001 by default. Persist `/nc_app_hermes_talk_bridge_data` and `/app/hermes-home`
-with ownership suitable for that UID; root-owned bind mounts need operator setup.
-Keep the published host port on loopback and use a TLS reverse proxy. Override
-`TALK_BRIDGE_BIND=0.0.0.0` inside the container if loading a source example env.
+## Register a manual Talk bot
 
-The default image is **bridge-only**: it does not claim that a floating PyPI
-`hermes-agent` or an unverified upstream HEAD supplies a working model backend.
-Provision an approved compatible runtime in the container (including all its
-native dependencies), or build with `--build-arg HERMES_REQUIREMENT='<immutable
-operator-reviewed requirement>'`. `HERMES_BIN` must resolve inside the container;
-a host executable path is not sufficient. Never embed provider credentials in
-build arguments or images. A bridge-only image can answer health but cannot run
-model tasks until a compatible Hermes runtime is configured and tested.
+Nextcloud/Talk administration interfaces differ by version. Register a bot with:
 
-Build verification is separate from real model/Nextcloud acceptance. Container CI
-is build-only for linux/amd64 and linux/arm64; it never auto-publishes. Source and
-wheel compatibility rely on Python/stdlib APIs, not bundled architecture-specific
-executables. Actual ARM64 and x86-64 container runs with a Hermes backend, media
-binaries and AppAPI remain release acceptance checks unless explicitly reported.
+- Webhook URL: `https://bridge.example.com/hook`.
+- Shared secret: the same strong secret configured as `TALK_BOT_SECRET`.
+- Bridge `NEXTCLOUD_URL`: the actual Nextcloud base URL, including any subpath.
 
-## Troubleshooting
+Add the bot to the permitted room. Configure the exact stable actor ID exposed by authenticated Talk events, not a display name or a guessed prefix. The bridge verifies `X-Nextcloud-Talk-Random` / `X-Nextcloud-Talk-Signature` and signs replies with `X-Nextcloud-Talk-Bot-Random` / `X-Nextcloud-Talk-Bot-Signature`.
 
-- Installer audit makes no changes: use `--apply` only after reviewing its target.
-- Missing plugin resources: inspect wheel contents; do not copy an arbitrary plugin
-  from a different Hermes revision or enable a guessed ID.
-- Plugin listed but no cron receipt: check explicit profile admission, gateway env,
-  automatic due-time execution, delivery secret and exact room independently.
-- Healthy bridge but failed tasks: inspect the actual `HERMES_BIN`, runtime and
-  profile. Health is not proof of model credentials, memory or tool permissions.
-- AppAPI mutation rejected: verify intended AppAPI deployment credentials and
-  forwarded authentication headers; never disable authentication to test routing.
-- Interrupted upgrade: keep the gateway stopped and use the printed private backup;
-  see [upgrade](upgrade.md). No live config/DB repair is performed by the installer.
+Do not make unsigned test webhooks pass by turning off verification. Use isolated fixtures for protocol tests, then verify a real signed reply from an authorized user.
+
+## systemd user service
+
+The supplied unit assumes `~/nextcloud-talk-hermes-bridge`, `.venv` inside that directory, and a protected `.env`. Review `WorkingDirectory`, `EnvironmentFile`, and `ExecStart` before installation. For a new, approved service:
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp systemd/nextcloud-talk-hermes-bridge.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now nextcloud-talk-hermes-bridge.service
+systemctl --user status nextcloud-talk-hermes-bridge.service
+```
+
+The template sets `UMask=0077`, `NoNewPrivileges=true`, control-group shutdown, and restart on failure. It does not sandbox every Hermes tool. `NoNewPrivileges` can intentionally block sudo-based media helpers; prefer narrowly scoped read access through a mount/group rather than broadening sudo. User-manager startup after logout/reboot depends on host policy. Review that policy without changing unrelated services or profiles.
+
+## Docker
+
+Build from the repository:
+
+```bash
+docker build -t nextcloud-talk-hermes-bridge:local .
+```
+
+The default image is **bridge-only**. It includes ffmpeg, Poppler, OpenSSH client, and `sshpass`, but not a configured Hermes model runtime or whisper.cpp model. A healthy container cannot answer model requests until an approved compatible Hermes runtime and its native dependencies are available inside it.
+
+Provision that runtime separately or build using `HERMES_REQUIREMENT` set to an immutable, operator-reviewed compatible requirement. A host executable path does not resolve inside the container. Never place provider credentials in image layers or build arguments.
+
+Run as the image's UID/GID 10001. Persist `/nc_app_hermes_talk_bridge_data` and `/app/hermes-home`, with suitable ownership. Include the actual memory/cache locations in persistence planning; these may live under the container user's home unless explicitly configured. Review [privacy storage inventory](privacy.md#storage-inventory).
+
+An example after preparing a container-specific protected environment file and persistent directories:
+
+```bash
+docker run --name nextcloud-talk-hermes-bridge \
+  --env-file /path/to/protected/bridge.env \
+  -e TALK_BRIDGE_BIND=0.0.0.0 \
+  -p 127.0.0.1:8788:8788 \
+  -v /srv/talk-bridge/state:/nc_app_hermes_talk_bridge_data \
+  -v /srv/talk-bridge/hermes-home:/app/hermes-home \
+  nextcloud-talk-hermes-bridge:local
+```
+
+Use Docker environment-file syntax, not shell export commands or shell quoting assumptions. The explicit internal bind prevents a source `.env` loopback setting from making the container inaccessible. A TLS reverse proxy on the host can reach the loopback-published port. The sample does not install Hermes, grant host data access, or mount a Docker socket.
+
+Container CI builds linux/amd64 and linux/arm64 without automatic publication. Build success is separate from a real container run with Hermes, media, and AppAPI on each architecture.
+
+## AppAPI external application
+
+The repository includes an External App (ExApp) descriptor with app ID `hermes_talk_bridge` and packaging tools. See [AppAPI packaging](../EXAPP_SUBMISSION.md) for descriptors, artifacts, and signing. Packaging support is not a claim of an App Store listing or published container image.
+
+For compatible AppAPI/Talk installations, enabling the ExApp calls `registerExAppTalkBot()` through AppAPI, saves the returned bot ID and secret under persistent state, and uses that secret for webhook verification and replies. The documented registration compatibility target is Talk/Spreed 24.0.5 or newer; verify the exact installed AppAPI/Talk routes before relying on provisioning. Disabling calls unregister and clears the saved registration. Manual bots can still use `TALK_BOT_SECRET`.
+
+Keep `TALK_BOT_ROUTE=/hook`: the registration route is configurable, but the current receiver dispatches the fixed `/hook` path. Persist generated registration state across restarts. Inspect the `talk_bot_registered` response field; lifecycle HTTP success alone does not prove registration succeeded.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /health`, `GET /heartbeat` | Basic JSON health; not a Hermes/provider test. |
+| `GET /ready` | Bridge-runtime presence. |
+| `POST /init` | Authenticated AppAPI initialization acknowledgment. |
+| `PUT /enabled?enabled=1` or `0` | Authenticated registration/unregistration lifecycle. |
+| `POST /hook` | Signed Talk webhook intake. |
+| `POST /deliver` | Separately bearer-authenticated proactive delivery. |
+| `GET /metrics`, `GET /diagnostics` | Administrative bearer-authenticated queue/limit summaries. |
+
+## Validate before inviting users
+
+Verify configuration denial cases, signature rejection, the intended profile/tool grants, a real signed reply, and storage permissions. Test only configured media backends. For cron, verify an automatic due-time run and destination receipt using [automation guidance](automation.md). A checkout, package install, health response, or plugin listing is not an end-to-end acceptance result.

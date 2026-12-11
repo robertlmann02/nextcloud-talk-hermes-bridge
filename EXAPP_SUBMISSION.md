@@ -1,66 +1,115 @@
-# Hermes Talk Bridge Nextcloud App Store submission notes
+# Nextcloud App Store packaging and publication
 
-Hermes Talk Bridge is packaged as a Nextcloud External App (ExApp) using AppAPI. The App Store tarball contains the Nextcloud metadata (`appinfo/info.xml`) and release documentation; the runtime is delivered as an AppAPI-managed Docker image.
+MannIndustries Hermes Talk Bridge is an independent Nextcloud External App
+(ExApp) integration with Hermes Agent. It is not an official Nextcloud or Nous
+Research product and is not endorsed by either organization. The MIT license,
+Robert Mann's copyright/authorship, and legitimate credits are preserved.
 
-## App Store metadata
+## Listing presentation
 
-- App ID: `hermes_talk_bridge`
-- Name: Hermes Talk Bridge
-- Categories: Integration, Social & communication, AI
-- Source repository: https://github.com/robertlmann02/nextcloud-talk-hermes-bridge
-- Docker image: `ghcr.io/robertlmann02/nextcloud-talk-hermes-bridge:1.1.0`
-- Required AppAPI scopes: `TALK`, `TALK_BOT`, `FILES`
-- Public proxy routes declared for `/health`, `/heartbeat`, `/init`, `/enabled`, `/hook`, and `/deliver`; `/hook` requires signed Talk bot webhooks and `/deliver` requires its separate bearer secret.
+**Name:** Hermes Talk Bridge
+**App ID:** `hermes_talk_bridge`
+**Categories:** Integration, Social & communication, AI
 
-## Data flow
+**Short description:** Connect Nextcloud Talk with Hermes Agent for AI-powered
+conversations, persistent memory, multimedia processing, and automated workflows.
 
-1. Nextcloud Talk sends signed bot webhook events to `/hook`.
-2. The bridge verifies the Talk signature using its AppAPI-provisioned Talk bot secret or the configured legacy/manual secret fallback.
-3. The bridge runs `hermes chat -q` with the configured profile/toolsets.
-4. The bridge posts the final response back through the Talk bot API using signed bot headers.
+The bridge receives signed Nextcloud Talk bot events, runs an
+administrator-configured Hermes profile through `hermes chat -q`, and posts signed
+bot replies. Optional local memory context and Hermes persistence support ongoing
+conversations. Image handling, voice transcription, PDF text extraction, and
+metadata-only file search depend on configured tools, permissions, and file
+access. The bundled native cron delivery plugin supports authenticated proactive
+messages such as a daily system report. These are configurable capabilities, not
+an assurance that every installation has a model, media tools, memory backend,
+or scheduled jobs ready to use.
 
-No LLM provider credentials are bundled. Administrators configure Hermes provider credentials in the container environment/persistent storage they control. Optional document context and voice transcription features are off unless configured by environment variables.
+The default container supplies the bridge and delivery plugin, not a ready-to-run
+model backend. Provision a compatible Hermes runtime and provider configuration
+separately. No provider credentials or Nextcloud app passwords are bundled.
+Independent persistence and retention settings require operator review.
 
-## AppAPI endpoints
+## Distribution metadata
 
-- `GET /heartbeat`: returns JSON health/status for AppAPI.
-- `POST /init`: acknowledges AppAPI initialization.
-- `PUT /enabled?enabled=1|0`: acknowledges enable/disable lifecycle events.
-- `POST /hook`: receives Nextcloud Talk bot webhooks.
-- `GET /health`: simple health endpoint for local probes.
-- `POST /deliver`: authenticated proactive delivery; independent bearer secret required.
+- Source: https://github.com/robertlmann02/nextcloud-talk-hermes-bridge
+- Source version and image tag declared in metadata: `1.1.0`.
+- Declared image: `ghcr.io/robertlmann02/nextcloud-talk-hermes-bridge:1.1.0`.
+- Declared Nextcloud compatibility: 30–35; validate the intended server/AppAPI/Talk combination before publication.
+- Requested AppAPI scopes: `TALK`, `TALK_BOT`, `FILES`.
 
-## Configuration and runtime
+A declared tag or version is not evidence that an image, GitHub release, or App
+Store update has been published or verified. The metadata tarball contains
+`appinfo`, release documentation, and `docs`; the runtime is delivered separately
+as an AppAPI-managed image. The current builder's explicit file allowlist does not
+include the repository's community templates or Code of Conduct.
 
-Fresh-install toolsets are `web,vision`; YOLO, hook acceptance and conversation
+## Endpoints and trust boundaries
+
+| Endpoint | Purpose | Boundary |
+| --- | --- | --- |
+| `GET /health` | Local health probe | Keep output minimal and nonsecret. |
+| `GET /heartbeat` | AppAPI health/status | Not proof of model readiness. |
+| `POST /init` | AppAPI initialization | Verify the actual authenticated lifecycle in staging. |
+| `PUT /enabled?enabled=1|0` | AppAPI enable/disable lifecycle | May provision a Talk bot; require the actual AppAPI credential contract. |
+| `POST /hook` | Talk bot webhook | Verify signed Talk headers before admission. |
+| `POST /deliver` | Proactive message delivery | Require its independent bearer secret. |
+
+The declared public proxy route is routing, not caller authorization. Test both
+unauthenticated rejection and a legitimate authenticated AppAPI lifecycle before
+release. Bot secrets may be AppAPI-provisioned or manually configured for legacy
+registrations. Do not expose secrets through diagnostics.
+
+Fresh-install toolsets are `web,vision`; YOLO, hook acceptance, and conversation
 diagnostics are off. Operators must configure stable actor/room admission and
-may narrow grants using `TALK_POLICY_USERS`. Diagnostic logging off does not
-turn off state, memory or native Hermes persistence. See
-[operator policy](docs/operator-policy.md). SDK callback modules are not yet the
-public bridge's wired execution transport.
+review per-user policy intersections. Logging off does not disable queue/state,
+room history, local memory, or native Hermes sessions. See
+[operator policy](docs/operator-policy.md) and [security guidance](SECURITY.md).
+The SDK callback modules and top-level artifact helpers are not wired into the
+public CLI execution path; their presence does not establish native callback or
+artifact-delivery integration.
 
-The default Docker build contains the bridge and bundled delivery plugin. Provision a compatible Hermes runtime as described in docs/installation.md. Sign and verify the final metadata/documentation payload before App Store submission.
+## Verification and release gates
 
-Mutating lifecycle calls must pass AppAPI authentication before registering bots or changing state. Public proxy exposure is routing, not authorization. Verify rejection of unauthenticated calls and a real authenticated AppAPI lifecycle on a staging server before release.
+1. Use an isolated environment with disposable `HOME`, `HERMES_HOME`, and `TMPDIR`,
+   fake Hermes executables, and no provider credentials. Run syntax, regression,
+   Python package, and unsigned metadata packaging checks:
 
-## Release process
-
-1. Build and smoke-test locally before release:
-
-   ```bash
-   python -m compileall nextcloud_talk_hermes_bridge
+   ```sh
+   python -m compileall -q nextcloud_talk_hermes_bridge hermes_plugins
    python -m unittest discover -s tests -q
+   python -m build
    python scripts/build_appstore_package.py --allow-unsigned
    docker build -t nextcloud-talk-hermes-bridge:local .
    ```
 
-2. Publish the Docker image to GHCR for the version in `appinfo/info.xml`.
-3. For GitHub/source releases or pre-review testing, `scripts/build_appstore_package.py --allow-unsigned` deliberately omits the signature, including any stale signature from an earlier version.
-4. For final Nextcloud App Store upload, sign the final metadata/documentation payload with the official `hermes_talk_bridge` certificate, then build with `scripts/build_appstore_package.py`. The builder rejects changed, missing, or unlisted payload hashes. Verify cryptographic integrity with `occ integrity:check-app` on an extracted final tarball; a transport checksum alone is not enough.
-5. Publish the exact signed tarball at a public GitHub release URL, create and verify its SHA512 release signature, and submit it through the App Store releases API using the publisher's own credentials. Verify the public App Store listing separately; a GitHub release does not update it automatically.
+2. Verify runtime provisioning and authenticated lifecycle behavior on a disposable
+   staging installation. Record exact checks/results and unsupported combinations.
+   A successful package build is not a live-deployment acceptance test.
+3. Finish all documentation and metadata before signing. Extract the unsigned
+   package into a clean private staging directory. It deliberately omits
+   `appinfo/signature.json`, even if the checkout contains a historical signature.
+   Never sign the repository root: `.git`, build outputs, and unrelated files must
+   not enter the signed payload.
+4. Use the established official certificate and retained private key with
+   `occ integrity:sign-app --privateKey=... --certificate=... --path=...` against
+   that exact stage. Keep keys, credential locations, and signing output private.
+   Inspect coverage and verify the certificate/key match without printing key
+   material. The repository helper targets its checkout root; do not run it on a
+   live checkout as a substitute for clean-stage signing.
+5. Verify the signed stage with `occ integrity:check-app` on a disposable Nextcloud
+   installation. The package builder checks file-hash coverage, not certificate
+   trust or cryptographic validity. Historical signatures do not validate modified
+   bytes. If official verification is unavailable, report the gate explicitly and
+   do not claim a verified signed distribution.
+6. Only with separate publication authorization, publish the verified versioned
+   image and exact signed tarball, SHA256 checksum, and verified SHA512 release
+   signature. Check public download bytes against the local artifact. Preserve
+   historical assets; do not replace them to conceal a changed payload.
+7. App Store submission is a separate authorized action using the publisher's
+   credentials. Submit the exact public release URL and tarball signature through
+   the App Store releases API, then read back the public listing and supported
+   platform pages. Source publication does not update the App Store automatically.
 
-Unsigned pre-review/testing artifact:
-
-```bash
-python scripts/build_appstore_package.py --allow-unsigned
-```
+See Nextcloud's official [code-signing documentation](https://docs.nextcloud.com/server/stable/developer_manual/app_publishing_maintenance/code_signing.html).
+No release, image publication, or App Store submission is performed by these
+instructions or by building a local verification artifact.

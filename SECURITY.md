@@ -2,10 +2,32 @@
 
 MannIndustries Hermes Talk Bridge is MIT-licensed.
 
-Do not report exploitable details, tokens or private transcripts in public issues.
-Use the repository's private vulnerability-reporting channel if available; if not,
-request a private maintainer contact without publishing the exploit or credentials.
-No response SLA or supported-version promise is asserted here.
+## Reporting vulnerabilities
+
+GitHub Issues is available for non-sensitive bug reports and support. Private
+vulnerability reporting is not currently enabled for this repository. Do not
+publish an exploit, credentials, private URLs, conversations, or unredacted logs
+in an issue, pull request, attachment, or comment. Open a minimal issue asking
+maintainers to establish a private reporting channel; include no vulnerability
+details. Wait for a maintainer-confirmed private route before sharing them.
+There is no published security email address or guaranteed response time.
+
+If GitHub displays **Report a vulnerability** under the repository's Security
+tab in the future, use that private channel instead. A reporting request does
+not authorize testing anyone else's deployment.
+
+## Version policy
+
+Use the current source and review the changelog and deployment guidance before
+upgrading. There is no guaranteed support window or commitment to backport fixes
+to historical versions. A source version, container tag, and App Store listing
+are separate distribution states; verify the artifact you actually install.
+
+## Project identity
+
+Maintained by MannIndustries, with Robert Mann's existing authorship and MIT
+copyright preserved. This independent integration is not an official Nextcloud
+or Nous Research product and is not endorsed by either organization.
 
 ## Required controls
 

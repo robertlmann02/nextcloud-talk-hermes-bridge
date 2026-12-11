@@ -5,18 +5,24 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "nextcloud-talk-hermes-bridge"
 version = "1.1.0"
-description = "Webhook bridge that connects Nextcloud Talk bots to Hermes Agent"
+description = "MannIndustries integration connecting Nextcloud Talk with Hermes Agent"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{name = "Nextcloud Talk Hermes Bridge contributors"}]
+authors = [{name = "Robert Mann"}]
+maintainers = [{name = "MannIndustries"}]
 keywords = ["nextcloud", "talk", "hermes-agent", "chatbot", "bridge"]
 classifiers = [
   "Programming Language :: Python :: 3",
   "Operating System :: POSIX :: Linux",
 ]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/robertlmann02/nextcloud-talk-hermes-bridge"
+Repository = "https://github.com/robertlmann02/nextcloud-talk-hermes-bridge"
+Issues = "https://github.com/robertlmann02/nextcloud-talk-hermes-bridge/issues"
 
 [tool.setuptools.packages.find]
 include = ["nextcloud_talk_hermes_bridge*", "hermes_plugins*"]

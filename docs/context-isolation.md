@@ -1,5 +1,7 @@
 # Context isolation and fresh topics
 
+[Back to README](../README.md) · [Configuration](configuration.md) · [Privacy](privacy.md)
+
 The newest user message controls the task. The context packet retains its
 priority instructions, assistant identity, and room key before any local memory;
 large memory results are truncated to the remaining packet budget.
@@ -7,7 +9,7 @@ large memory results are truncated to the remaining packet budget.
 ## Short-term room context
 
 Standalone greetings (including “let’s try again, hello”) and standalone requests
-such as “check atlas” or “is the website online?” omit old working state and
+such as “check the service” or “is the website online?” omit old working state and
 recent turns. No device, person, business, or profile allowlist is used.
 
 Explicit references such as “make it shorter”, “check that service again”,
@@ -41,4 +43,6 @@ authorization boundary. Ambiguous fragments can retain context, explicit
 references can refer to older work, and conjunctive search can miss paraphrases.
 Use source/history tools for older wording. Suppression does not erase archived
 turns, modify durable memories, or remove history already replayed by a resumed
-Hermes session; use the bridge’s reset controls when a session reset is needed.
+Hermes session. `/reset` and `/new` clear only current scoped bridge history and
+working state, not a native resumed session or durable memory. A reset command
+exchange can create new history turns. See [privacy and removal](privacy.md#retention-and-removal).

@@ -1,0 +1,40 @@
+name: Bug report
+description: Report a reproducible problem using synthetic data.
+body:
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy and scope
+      options:
+        - label: I have removed credentials, private URLs, room tokens, conversations, and unredacted logs from this report and any attachments.
+          required: true
+        - label: This is not a vulnerability disclosure; I have read SECURITY.md if security is involved.
+          required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Problem
+      description: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions and installation
+      description: Bridge version, Python, Nextcloud/Talk/AppAPI versions, source/container/ExApp installation, and relevant non-secret configuration.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Minimal reproduction
+      description: List steps with synthetic inputs. Do not attach production payloads or full environment files.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Sanitized evidence and checks
+      description: Include only redacted errors, tests attempted, and any limitations. No unredacted logs or private URLs.
+    validations:
+      required: true
