@@ -29,7 +29,7 @@ Use a distinct secret for every purpose. AppAPI additionally supplies deployment
 | `HERMES_PROFILE` | `default`; must already be configured for the intended model and accounts. |
 | `HERMES_HOME_DIR` | Service user's home; becomes the subprocess HOME and working directory. Not the same as `HERMES_HOME`. |
 | `HERMES_TOOLSETS` | `web,vision`; operator ceiling, narrowed by room/user grants. |
-| `HERMES_SKILLS` | Empty; comma-separated installed skill names. |
+| `HERMES_SKILLS` | Empty; comma-separated installed skill names, such as `document-processing,system-monitoring` if those skills are installed and approved. |
 | `HERMES_MAX_TURNS` | `90`; independent of wall-clock timeout. |
 | `HERMES_YOLO` | `0`; enabling it does not override active bridge approvals. |
 | `HERMES_ACCEPT_HOOKS` | `0`; do not enable unreviewed hooks. |
@@ -50,7 +50,7 @@ Secure mode, exact user/room allowlists, and `TALK_USER_ISOLATION=1` are default
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `TALK_WORKERS` | `2` | Fixed worker count, 1–32. |
+| `TALK_WORKERS` | `2` | Worker-pool ceiling, 1–32; actual pool size also respects `TALK_MAX_CONCURRENT_JOBS`. |
 | `TALK_MAX_CONCURRENT_JOBS` | Worker count | Global running-job limit, at most worker count. |
 | `TALK_MAX_PENDING_JOBS` | `128` | Pending-work ceiling. |
 | `TALK_ORDER_PER_ROOM` | `1` | Validated setting; current queue claim behavior serializes each room. |

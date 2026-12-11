@@ -1,11 +1,12 @@
 FROM python:3.11-slim
 
-LABEL org.opencontainers.image.title="MannIndustries Hermes Talk Bridge" \
-      org.opencontainers.image.description="Independent MannIndustries integration connecting Nextcloud Talk with Hermes Agent" \
+LABEL org.opencontainers.image.title="Nextcloud Talk Hermes Bridge" \
+      org.opencontainers.image.description="Self-hosted AI integration for Nextcloud Talk and Hermes Agent, maintained by MannIndustries" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.version="1.1.0"
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    HERMES_YOLO=0 HERMES_ACCEPT_HOOKS=0 HERMES_TOOLSETS=web,vision TALK_LOG_CONVERSATIONS=0 \
     TALK_BRIDGE_BIND=0.0.0.0 TALK_BRIDGE_PORT=8788 HERMES_PROFILE=default \
     HERMES_HOME_DIR=/app/hermes-home \
     TALK_BRIDGE_STATE_DIR=/nc_app_hermes_talk_bridge_data \

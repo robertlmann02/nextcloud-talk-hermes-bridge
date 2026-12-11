@@ -57,7 +57,7 @@ def _job(row):
 
 class SQLiteJobQueue:
     def __init__(self, path, *, max_pending=128, max_running=2,
-                 max_payload_bytes=262144, busy_timeout_ms=5000,
+                 max_payload_bytes=262144, max_delivery_bytes=None, busy_timeout_ms=5000,
                  retry_base_seconds=1.0, retry_max_seconds=60.0,
                  payload_retention_seconds=None, receipt_retention_seconds=None,
                  clock=time.time):
@@ -74,6 +74,9 @@ class SQLiteJobQueue:
             raise ValueError('Receipt retention must not be shorter than payload retention')
         self.max_pending, self.max_running = max_pending, max_running
         self.max_payload_bytes = max_payload_bytes
+        if max_delivery_bytes is not None and (type(max_delivery_bytes) is not int or max_delivery_bytes < 1):
+            raise ValueError('Delivery bound must be a positive integer')
+        self.max_delivery_bytes = max_payload_bytes if max_delivery_bytes is None else max_delivery_bytes
         self.retry_base_seconds, self.retry_max_seconds = retry_base_seconds, retry_max_seconds
         self.payload_retention_seconds = payload_retention_seconds
         self.receipt_retention_seconds = receipt_retention_seconds
@@ -302,7 +305,7 @@ class SQLiteJobQueue:
         send. Use a separate stable ID per external side effect (upload/post).
         """
         _identifier(delivery_id, 'delivery_id')
-        digest = hashlib.sha256(_json(payload, self.max_payload_bytes).encode()).hexdigest()
+        digest = hashlib.sha256(_json(payload, self.max_delivery_bytes).encode()).hexdigest()
         now = self.clock()
         with self.db.transaction() as conn:
             existing = conn.execute('SELECT * FROM deliveries WHERE id=?', (delivery_id,)).fetchone()

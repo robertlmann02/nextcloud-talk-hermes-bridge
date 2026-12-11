@@ -1,7 +1,7 @@
 # Contributing
 
-MannIndustries maintains this independent integration between Nextcloud Talk and
-Hermes Agent. Preserve the MIT license, Robert Mann's copyright and authorship,
+MannIndustries develops and maintains Nextcloud Talk Hermes Bridge, an independent
+self-hosted AI integration between Nextcloud Talk and Hermes Agent. Preserve the MIT license, Robert Mann's copyright and authorship,
 and legitimate contributor credits. No affiliation with or endorsement by
 Nextcloud or Nous Research is implied. Participation follows our
 [Code of Conduct](CODE_OF_CONDUCT.md).
@@ -20,7 +20,7 @@ Use synthetic examples such as `example-user`, `nextcloud.example.com`, and
 
 ## Develop and test safely
 
-Use a dedicated branch or worktree and an isolated virtual environment. Tests must
+Use an isolated development checkout or worktree and virtual environment. Tests must
 use disposable `HOME`, `HERMES_HOME`, and `TMPDIR`, fake Hermes executables, and no
 provider credentials. Do not run a real model/gateway, access production data, or
 modify an operator profile to make a unit test pass. Install development tools in
@@ -41,6 +41,9 @@ CI defines Python 3.11–3.14, fatal lint, high-severity Bandit findings, depend
 and secret scans, and build-only multi-architecture containers. Workflow files
 are not proof of a passing remote run. State exactly which checks ran and which
 were unavailable; review findings rather than broadly suppressing scans.
+
+See the [developer guide](docs/developer-guide.md) for implementation details and
+integration boundaries.
 
 ## Scope and review
 

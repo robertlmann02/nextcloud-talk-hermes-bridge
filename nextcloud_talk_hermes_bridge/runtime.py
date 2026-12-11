@@ -149,12 +149,19 @@ class BridgeRuntime:
                 self.settings.queue_db, max_pending=self.settings.max_pending_jobs,
                 max_running=self.settings.max_concurrent_jobs,
                 max_payload_bytes=self.settings.max_request_bytes * 2,
+                # Generated replies have an independent configured output bound.
+                # Allow worst-case JSON escaping plus routing/options overhead
+                # without weakening the inbound queue payload admission bound.
+                max_delivery_bytes=max(self.settings.max_request_bytes * 2,
+                                       self.settings.output_max_chars * 6 + 65536),
             )
             # The exclusive instance lock proves the old bridge owner is gone.
             # Recovery terminates old running records; it never reruns tool work.
             self.queue.recover_interrupted()
             if start_workers:
-                self.pool = create_worker_pool(self.queue, self._execute, workers=self.settings.workers)
+                self.pool = create_worker_pool(
+                    self.queue, self._execute,
+                    workers=min(self.settings.workers, self.settings.max_concurrent_jobs))
         except BaseException:
             if self._queue is not None:
                 self._queue.close()

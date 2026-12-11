@@ -83,9 +83,9 @@ TALK_APPROVAL_PROMPTS=1
 TALK_LOG_CONVERSATIONS=0
 ```
 
-Review additional paths in the example file. It is an environment-file template, not a script: quote values containing spaces, shell metacharacters, or JSON before shell loading. The bridge does not load `.env` automatically.
+Review additional paths in the example file. The supplied template supports shell loading and systemd environment files. Preserve quotes around values containing spaces or JSON, and quote shell metacharacters when editing. The bridge does not load `.env` automatically.
 
-For a foreground run, first make the edited `.env` shell-compatible, then:
+For a foreground run, load the edited environment before starting the bridge:
 
 ```bash
 set -a
@@ -178,6 +178,7 @@ See [troubleshooting](docs/troubleshooting.md). Common causes include empty admi
 - [Privacy](docs/privacy.md)
 - [Operator policy](docs/operator-policy.md)
 - [Architecture](docs/architecture.md)
+- [Developer guide](docs/developer-guide.md)
 - [Upgrade, backup, and rollback](docs/upgrade.md)
 - [Troubleshooting](docs/troubleshooting.md)
 - [AppAPI packaging](EXAPP_SUBMISSION.md)

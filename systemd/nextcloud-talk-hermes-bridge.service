@@ -1,5 +1,5 @@
 [Unit]
-Description=MannIndustries Hermes Talk Bridge for Nextcloud Talk
+Description=Nextcloud Talk Hermes Bridge by MannIndustries
 After=network-online.target
 Wants=network-online.target
 

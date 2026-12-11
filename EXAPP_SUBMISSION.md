@@ -1,13 +1,15 @@
 # Nextcloud App Store packaging and publication
 
-MannIndustries Hermes Talk Bridge is an independent Nextcloud External App
+Nextcloud Talk Hermes Bridge is an independent Nextcloud External App
 (ExApp) integration with Hermes Agent. It is not an official Nextcloud or Nous
 Research product and is not endorsed by either organization. The MIT license,
 Robert Mann's copyright/authorship, and legitimate credits are preserved.
 
 ## Listing presentation
 
-**Name:** Hermes Talk Bridge
+**Name:** Nextcloud Talk Hermes Bridge
+**Developer and maintainer:** MannIndustries
+**Product category:** Self-hosted AI integration
 **App ID:** `hermes_talk_bridge`
 **Categories:** Integration, Social & communication, AI
 
@@ -15,7 +17,7 @@ Robert Mann's copyright/authorship, and legitimate credits are preserved.
 conversations, persistent memory, multimedia processing, and automated workflows.
 
 The bridge receives signed Nextcloud Talk bot events, runs an
-administrator-configured Hermes profile through `hermes chat -q`, and posts signed
+administrator-configured Hermes profile through the query-file CLI transport, and posts signed
 bot replies. Optional local memory context and Hermes persistence support ongoing
 conversations. Image handling, voice transcription, PDF text extraction, and
 metadata-only file search depend on configured tools, permissions, and file
@@ -40,8 +42,8 @@ Independent persistence and retention settings require operator review.
 A declared tag or version is not evidence that an image, GitHub release, or App
 Store update has been published or verified. The metadata tarball contains
 `appinfo`, release documentation, and `docs`; the runtime is delivered separately
-as an AppAPI-managed image. The current builder's explicit file allowlist does not
-include the repository's community templates or Code of Conduct.
+as an AppAPI-managed image. See the [developer guide](docs/developer-guide.md#packaging-boundaries)
+for payload coverage.
 
 ## Endpoints and trust boundaries
 

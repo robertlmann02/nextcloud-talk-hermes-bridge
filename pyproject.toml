@@ -5,16 +5,21 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "nextcloud-talk-hermes-bridge"
 version = "1.1.0"
-description = "MannIndustries integration connecting Nextcloud Talk with Hermes Agent"
+description = "Self-hosted AI integration connecting Nextcloud Talk with Hermes Agent, featuring persistent memory, voice transcription, document processing, scheduled automation, and interactive tool approvals."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{name = "Robert Mann"}]
 maintainers = [{name = "MannIndustries"}]
-keywords = ["nextcloud", "talk", "hermes-agent", "chatbot", "bridge"]
+keywords = ["nextcloud", "nextcloud-talk", "hermes-agent", "ai-assistant", "self-hosted", "automation", "sqlite", "webhooks", "voice-transcription", "appapi"]
 classifiers = [
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Operating System :: POSIX :: Linux",
 ]
 dependencies = []
@@ -22,7 +27,10 @@ dependencies = []
 [project.urls]
 Homepage = "https://github.com/robertlmann02/nextcloud-talk-hermes-bridge"
 Repository = "https://github.com/robertlmann02/nextcloud-talk-hermes-bridge"
+Documentation = "https://github.com/robertlmann02/nextcloud-talk-hermes-bridge/tree/main/docs"
 Issues = "https://github.com/robertlmann02/nextcloud-talk-hermes-bridge/issues"
+Changelog = "https://github.com/robertlmann02/nextcloud-talk-hermes-bridge/blob/main/CHANGELOG.md"
+Security = "https://github.com/robertlmann02/nextcloud-talk-hermes-bridge/security/policy"
 
 [tool.setuptools.packages.find]
 include = ["nextcloud_talk_hermes_bridge*", "hermes_plugins*"]

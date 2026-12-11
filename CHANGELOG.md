@@ -11,7 +11,15 @@ behavior at that version; later entries may change defaults or replace workflows
 
 ### Changed
 
+- Standardize the product name as Nextcloud Talk Hermes Bridge, identify MannIndustries as developer and maintainer, and refine documentation, neutral examples, developer guidance, and private vulnerability reporting instructions while preserving legal credits and technical identifiers.
+- Expand package discovery metadata, project links, and classifiers for the tested Python versions. Keep secure defaults explicit in the container environment.
 - Package the sibling Hermes delivery plugin and bridge migration resources in source/wheels/containers. Make the container model backend explicit rather than install a floating unverified Hermes package.
+
+### Fixed
+
+- Align the exported Python package version with the existing 1.1.0 distribution metadata without introducing a new version.
+- Quote whitespace-containing example environment values so the documented shell-loading command succeeds.
+- Respect concurrency limits below the configured worker count when starting the worker pool, and size delivery reservations independently of inbound payload limits so bounded generated replies can be delivered.
 
 ### Security
 
@@ -55,7 +63,7 @@ behavior at that version; later entries may change defaults or replace workflows
 
 ### Security
 
-- Make production-safe Talk defaults match the managed bot fleet rollout: 3-minute soft timeout, 60-minute hard timeout, 3-minute background heartbeat, 5-minute fail-closed approval timeout, and a `👀` received/working reaction.
+- Set production-safe Talk defaults: 3-minute soft timeout, 60-minute hard timeout, 3-minute background heartbeat, 5-minute fail-closed approval timeout, and a `👀` received/working reaction.
 - Enable Talk approval prompts in the example environment so protected Hermes actions can be approved or denied from the originating Talk room by default.
 
 ## 1.0.11
@@ -148,7 +156,7 @@ behavior at that version; later entries may change defaults or replace workflows
 
 ### Fixed
 
-- Add a Talk context-priority guard so vague follow-ups prioritize the newest user request and source/session/git history over stale room state.
+- Add a Talk context-priority guard so vague follow-ups prioritize the newest user request and relevant source, session, and Git history over unrelated prior room state.
 
 ## 1.0.2
 
@@ -180,7 +188,7 @@ behavior at that version; later entries may change defaults or replace workflows
 
 ### Changed
 
-- Promote the bridge to version 1.0.0 after production rollout across the managed Talk bot fleet.
+- Promote the bridge to version 1.0.0 following production deployment.
 
 ## 0.2.0
 

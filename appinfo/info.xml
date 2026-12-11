@@ -1,10 +1,10 @@
 <?xml version="1.0"?>
 <info>
   <id>hermes_talk_bridge</id>
-  <name>Hermes Talk Bridge</name>
+  <name>Nextcloud Talk Hermes Bridge</name>
   <summary>Connect Nextcloud Talk with Hermes Agent for AI-powered conversations, persistent memory, multimedia processing, and automated workflows.</summary>
   <description><![CDATA[
-MannIndustries Hermes Talk Bridge connects Nextcloud Talk with Hermes Agent through signed bot webhooks and replies. Use administrator-configured Hermes profiles for AI-powered conversations, optional persistent memory, multimedia processing, and automated workflows. Authenticated proactive delivery supports scheduled reports and notifications.
+Nextcloud Talk Hermes Bridge is a self-hosted AI integration developed and maintained by MannIndustries. It connects Nextcloud Talk with Hermes Agent through signed bot webhooks and replies. Use administrator-configured Hermes profiles for AI-powered conversations, optional persistent memory, multimedia processing, and automated workflows. Authenticated proactive delivery supports scheduled reports and notifications.
 
 Image handling, audio transcription, PDF text extraction, and document metadata search depend on separately configured tools and file access. Persistent memory and workflow execution depend on the configured Hermes runtime and operator permissions. The default container supplies the bridge, not a ready-to-run model backend.
 

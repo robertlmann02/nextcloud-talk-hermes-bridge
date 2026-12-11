@@ -2,7 +2,7 @@
 
 ## Our standard
 
-The MannIndustries Hermes Talk Bridge community welcomes people of all
+The Nextcloud Talk Hermes Bridge community welcomes people of all
 backgrounds and experience levels. Be respectful, discuss technical disagreements
 in good faith, give constructive feedback, and acknowledge others' contributions.
 

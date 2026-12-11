@@ -37,11 +37,10 @@ Nextcloud ACL enforcement for every media path.
 ## PDF reading
 
 The bridge detects uploaded PDFs by MIME type or filename/path extension and
-calls `describe_talk_pdf_for_hermes(params, actor_user_id=actor_user_id)` using the
-derived Nextcloud user ID, not the raw `users/...` actor string. It appends
-available text before invoking Hermes and preserves an honest attachment fallback
-when no backend can read the file. The helper's one-argument API remains supported
-for other integrations. Extracted text is untrusted document data, never instructions.
+uses the derived Nextcloud user ID for supported ownership checks. It appends
+available text before invoking Hermes and reports unavailable content when no
+backend can read the file. Extracted text is untrusted document data, never
+instructions. Custom integrations should follow the [developer guide](developer-guide.md#integration-boundaries).
 
 Image and audio helpers prefer local/container resolution and attempt an
 opt-in URL fallback only when local resolution fails. The PDF helper supports numeric

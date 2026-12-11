@@ -26,7 +26,9 @@ class CommunityPresentationTests(unittest.TestCase):
                 self.assertIn(token, text)
         for name in ["CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "SECURITY.md"]:
             self.assertTrue((ROOT / name).is_file())
-        self.assertIn("not currently enabled", (ROOT / "SECURITY.md").read_text())
+        policy = (ROOT / "SECURITY.md").read_text()
+        self.assertIn("security/advisories/new", policy)
+        self.assertNotIn("not currently enabled", policy)
 
     def test_changelog_categories(self):
         text = (ROOT / "CHANGELOG.md").read_text()
