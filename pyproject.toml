@@ -1,15 +1,19 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "nextcloud-talk-hermes-bridge"
-version = "1.0.13"
+version = "1.1.0"
 description = "Webhook bridge that connects Nextcloud Talk bots to Hermes Agent"
 readme = "README.md"
 requires-python = ">=3.11"
-license = {text = "MIT"}
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{name = "Nextcloud Talk Hermes Bridge contributors"}]
 keywords = ["nextcloud", "talk", "hermes-agent", "chatbot", "bridge"]
 classifiers = [
   "Programming Language :: Python :: 3",
-  "License :: OSI Approved :: MIT License",
   "Operating System :: POSIX :: Linux",
 ]
 dependencies = []

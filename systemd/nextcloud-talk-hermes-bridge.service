@@ -8,7 +8,12 @@ Type=simple
 WorkingDirectory=%h/nextcloud-talk-hermes-bridge
 EnvironmentFile=%h/nextcloud-talk-hermes-bridge/.env
 ExecStart=%h/nextcloud-talk-hermes-bridge/.venv/bin/python -m nextcloud_talk_hermes_bridge.bridge
-Restart=always
+# Preserve existing operator EnvironmentFile values; no implicit YOLO/hooks.
+UMask=0077
+NoNewPrivileges=true
+KillMode=control-group
+TimeoutStopSec=30
+Restart=on-failure
 RestartSec=5
 
 [Install]

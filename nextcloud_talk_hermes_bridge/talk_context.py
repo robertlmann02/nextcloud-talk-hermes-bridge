@@ -11,6 +11,8 @@ import re
 import sqlite3
 import time
 from pathlib import Path
+import uuid
+from .context_store import key, file_lock, atomic_write, atomic_append, bounded_text, SCHEMA_VERSION
 
 DEFAULT_MAX_HISTORY = 80
 DEFAULT_CONTEXT_TURNS = 24
@@ -20,7 +22,7 @@ MAX_PACKET_CHARS = 9000
 
 def _safe_token(token: str) -> str:
     token = token or "default"
-    return re.sub(r"[^A-Za-z0-9_.-]+", "_", token)[:80] or "default"
+    return (re.sub(r"[^A-Za-z0-9_.-]+", "_", token)[:40] or "default") + "-" + key(token)
 
 
 def _base_dir(app_name: str | None = None) -> Path:
@@ -31,10 +33,27 @@ def _base_dir(app_name: str | None = None) -> Path:
     return Path.home() / ".local" / "share" / "nextcloud-talk-context" / app
 
 
-def _paths(token: str, app_name: str | None = None):
+def _legacy_paths(token, app_name=None):
+    # Exact old spelling for read-only compatibility; never rewrite these files.
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", token or "default")[:80] or "default"
     base = _base_dir(app_name)
-    safe = _safe_token(token)
     return base / f"{safe}.jsonl", base / f"{safe}.working.json"
+
+
+def _paths(token: str, app_name: str | None = None, namespace=None, user_id=None):
+    base = _base_dir(app_name)
+    scope = _memory_namespace(namespace, user_id)
+    safe = _safe_token(token) + "-" + key(scope)
+    return base / f"{safe}.jsonl", base / f"{safe}.working.json"
+
+
+def _history_sources(token, app_name, namespace=None, user_id=None):
+    paths = _paths(token, app_name, namespace, user_id)
+    # Unscoped legacy files cannot establish user ownership. Never read them
+    # for an actor-isolated request. Namespaced v2 files never fall back to
+    # another v2 namespace. Legacy raw tokens were irreversibly sanitized.
+    legacy = _legacy_paths(token, app_name) if user_id is None and namespace is None and re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", token) and not Path(str(paths[0]) + ".reset").exists() else (None, None)
+    return paths, legacy
 
 
 def _truncate(text: str, limit: int = MAX_MESSAGE_CHARS) -> str:
@@ -44,43 +63,51 @@ def _truncate(text: str, limit: int = MAX_MESSAGE_CHARS) -> str:
     return text[: limit // 2].rstrip() + "\n...[truncated]...\n" + text[-limit // 2 :].lstrip()
 
 
-def append_turn(token: str, role: str, actor: str, message: str, message_id: int = 0, app_name: str | None = None) -> None:
-    history_path, working_path = _paths(token, app_name)
-    history_path.parent.mkdir(parents=True, exist_ok=True)
+def append_turn(token: str, role: str, actor: str, message: str, message_id: int = 0, app_name: str | None = None, namespace: str | None = None, user_id: str | None = None) -> None:
+    if not (message or "").strip():
+        return
+    history_path, working_path = _paths(token, app_name, namespace, user_id)
     record = {
-        "ts": int(time.time()),
-        "role": role,
-        "actor": actor or role,
-        "message": _truncate(message),
+        "schemaVersion": SCHEMA_VERSION, "ts": int(time.time()), "role": role,
+        "actor": actor or role, "message": message.strip(),
         "message_id": int(message_id or 0),
     }
-    with history_path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(record, ensure_ascii=False) + "\n")
-    _trim_history(history_path)
-    _update_working(working_path, record)
+    with file_lock(history_path):
+        # Preserve unknown/malformed historical lines verbatim. Retention is
+        # opt-in and applies only to the new bridge-owned short-term log.
+        keep = max(0, int(os.environ.get("TALK_CONTEXT_RETENTION_TURNS", "0")))
+        atomic_append(history_path, json.dumps(record, ensure_ascii=False) + "\n", keep)
+        _update_working(working_path, record)
 
 
-def reset_context(token: str, app_name: str | None = None) -> int:
+def reset_context(token: str, app_name: str | None = None, namespace=None, user_id=None) -> int:
     """Delete short-term room history/working-state files for a Talk room."""
     removed = 0
-    for path in _paths(token, app_name):
-        try:
+    paths = _paths(token, app_name, namespace, user_id)
+    with file_lock(paths[0]):
+        atomic_write(Path(str(paths[0]) + ".reset"), json.dumps({"schemaVersion": SCHEMA_VERSION, "operation": "reset", "legacyReadDisabled": True}))
+        for path in paths:
             if path.exists():
                 path.unlink()
                 removed += 1
-        except Exception:
-            pass
+    # Historical legacy files remain untouched, including on reset.
     return removed
 
 
 def _read_history(path: Path, limit: int = DEFAULT_CONTEXT_TURNS):
     if not path.exists():
         return []
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[-limit:]
+    if limit <= 0:
+        return []
+    from collections import deque
+    with path.open(encoding="utf-8", errors="replace") as stream:
+        lines = list(deque(stream, maxlen=min(limit, 200)))
     out = []
     for line in lines:
         try:
-            out.append(json.loads(line))
+            row = json.loads(line)
+            if isinstance(row, dict):
+                out.append(row)
         except Exception:
             continue
     return out
@@ -90,7 +117,7 @@ def _trim_history(path: Path, max_records: int = DEFAULT_MAX_HISTORY) -> None:
     try:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         if len(lines) > max_records:
-            path.write_text("\n".join(lines[-max_records:]) + "\n", encoding="utf-8")
+            atomic_write(path, "\n".join(lines[-max_records:]) + "\n")
     except Exception:
         pass
 
@@ -100,9 +127,17 @@ def _update_working(path: Path, record: dict) -> None:
         state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     except Exception:
         state = {}
+    _state_for_record(state, record)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write(path, json.dumps(state, ensure_ascii=False, indent=2))
+
+
+def _state_for_record(state, record):
     msg = record.get("message", "")
     role = record.get("role", "")
     actor = record.get("actor", role)
+    state["schemaVersion"] = SCHEMA_VERSION
+    state["migrationLedger"] = [{"version": SCHEMA_VERSION, "operation": "bridge-owned-state"}]
     state["updated_at"] = record.get("ts")
     if role == "user":
         if not _looks_like_followup(msg):
@@ -115,8 +150,6 @@ def _update_working(path: Path, record: dict) -> None:
         state["last_user_message"] = msg
     elif role == "assistant":
         state["last_assistant_reply"] = _truncate(msg, 1200)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def _looks_like_new_topic_or_greeting(text: str) -> bool:
@@ -167,19 +200,37 @@ def build_context_packet(
     current_message: str = "",
     namespace: str | None = None,
     include_history: bool = True,
+    user_id: str | None = None,
+    max_tokens: int | None = None,
+    context_namespace: str | None = None,
 ) -> str:
-    history_path, working_path = _paths(token, app_name)
+    # Historically `namespace` selected provider memory only, not JSONL.
+    # Explicit context_namespace opts into namespace-scoped history without
+    # breaking old append_turn(...)/build_context_packet(namespace=...) pairs.
+    history_namespace = namespace if user_id is not None else context_namespace
+    (history_path, working_path), legacy = _history_sources(token, app_name, history_namespace, user_id)
     current_is_followup = not current_message.strip() or _looks_like_followup(current_message)
-    history = _read_history(history_path, max_turns) if include_history and current_is_followup else []
+    records = _read_history(history_path, max(1, min(max_turns, 200))) if current_is_followup else []
+    if legacy[0] and legacy[0].exists() and legacy[0] != history_path:
+        records = (_read_history(legacy[0], max_turns) + records)[-max(1, min(max_turns, 200)):]
+    history = records if include_history and max_turns > 0 else []
     # Keep follow-ups inside the newest task boundary without deleting the log.
     for index in range(len(history) - 1, -1, -1):
         if history[index].get("role") == "user" and not _looks_like_followup(history[index].get("message", "")):
             history = history[index:]
             break
-    try:
-        working = json.loads(working_path.read_text(encoding="utf-8")) if working_path.exists() and current_is_followup else {}
-    except Exception:
-        working = {}
+    # JSONL is the canonical commit. Working JSON is only an atomic cache;
+    # reconstruct it after a crash/failure between the two replacements.
+    working = {}
+    if current_is_followup and not records and legacy[1] and legacy[1].exists():
+        try:
+            saved = json.loads(legacy[1].read_text(encoding="utf-8"))
+            working = saved if isinstance(saved, dict) else {}
+        except (ValueError, OSError):
+            pass
+    if current_is_followup:
+        for record in records:
+            _state_for_record(working, record)
 
     lines = [
         "NEXTCLOUD TALK CONTEXT PACKET",
@@ -214,7 +265,7 @@ def build_context_packet(
                 role = r.get("role", "?")
                 actor = r.get("actor", role)
                 mid = r.get("message_id", 0)
-                msg = r.get("message", "")
+                msg = _truncate(r.get("message", ""))
                 lines.append(f"[{tm}] {role}/{actor}#{mid}: {msg}")
         else:
             lines.append("- No prior turns recorded yet.")
@@ -226,18 +277,23 @@ def build_context_packet(
     # the tail of the combined packet would drop the critical header and make
     # the model behave as if the bridge persona/context disappeared.
     base_packet = "\n".join(lines).strip()
-    memory_packet = build_local_memory_context(current_message or working.get("last_user_message", ""), token, namespace=namespace)
+    token_budget = max_tokens if max_tokens is not None else int(os.environ.get("TALK_CONTEXT_MAX_TOKENS", "9000"))
+    finish = lambda text: bounded_text(text, MAX_PACKET_CHARS, token_budget)
+    if user_id is None:
+        memory_packet = build_local_memory_context(current_message or working.get("last_user_message", ""), token, namespace=namespace)
+    else:
+        memory_packet = build_local_memory_context(current_message or working.get("last_user_message", ""), token, namespace=namespace, user_id=user_id)
     if not memory_packet:
-        return base_packet[:MAX_PACKET_CHARS]
+        return finish(base_packet)
 
     separator = "\n\nLOCAL MEMORY CONTEXT:\n"
     budget = MAX_PACKET_CHARS - len(base_packet) - len(separator)
     if budget <= 0:
-        return base_packet[:MAX_PACKET_CHARS]
+        return finish(base_packet)
     if len(memory_packet) > budget:
         marker = "\n...[local memory context truncated]"
         memory_packet = (memory_packet[: max(0, budget - len(marker))].rstrip() + marker)[:budget]
-    return (base_packet + separator + memory_packet).strip()
+    return finish((base_packet + separator + memory_packet).strip())
 
 
 def _memory_enabled() -> bool:
@@ -256,10 +312,18 @@ def _memory_retrieval_scope() -> str:
     return "workspace" if scope in {"workspace", "global", "namespace", "all"} else "room"
 
 
-def _memory_namespace(namespace: str | None = None) -> str:
-    raw = namespace or os.environ.get("TALK_MEMORY_NAMESPACE") or os.environ.get("HERMES_PROFILE") or "default"
-    ns = re.sub(r"[^a-z0-9_.-]+", "_", raw.strip().lower().replace("-", "_"))[:80]
-    return ns or "default"
+def _memory_namespace(namespace: str | None = None, user_id: str | None = None) -> str:
+    # Provider namespace is an exact identifier, not a display label.
+    ns = namespace or os.environ.get("TALK_MEMORY_NAMESPACE") or os.environ.get("HERMES_PROFILE") or "default"
+    return ns if user_id is None else "talk_user_v2_" + key(ns, user_id)
+
+
+def _session_id(token, ns):
+    return "talk_v2_" + key(ns) + "_" + key(token)
+
+
+def _legacy_session_id(token):
+    return "talk_" + (re.sub(r"[^A-Za-z0-9_.-]+", "_", token or "default")[:80] or "default")
 
 
 def _memory_db_path() -> Path:
@@ -303,6 +367,7 @@ def _db_connect() -> sqlite3.Connection | None:
     conn = sqlite3.connect(str(path), timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=10000")
     return conn
 
 
@@ -325,18 +390,21 @@ def _init_memory_tables(conn: sqlite3.Connection) -> None:
 
 
 
-def sync_local_memory_message(token: str, role: str, actor: str, message: str, namespace: str | None = None, message_id: int = 0) -> None:
+def sync_local_memory_message(token: str, role: str, actor: str, message: str, namespace: str | None = None, message_id: int = 0, user_id: str | None = None) -> None:
+    if not (message or "").strip():
+        return
     conn = _db_connect()
     if not conn:
         return
     try:
-        ns = _memory_namespace(namespace)
+        ns = _memory_namespace(namespace, user_id)
         _init_memory_tables(conn)
         ts = _now_iso()
-        session_id = f"talk_{_safe_token(token)}"
-        handle = _safe_handle(actor or role)
-        peer_id = f"peer_{ns}_{handle}"
-        msg_id = f"msg_talk_{_safe_token(token)}_{int(message_id or time.time() * 1000)}_{role}"
+        session_id = _session_id(token, ns)
+        conn.execute("BEGIN IMMEDIATE")
+        handle = "talk_v2_" + key(actor or role)
+        peer_id = "peer_v2_" + key(ns) + "_" + key(actor or role)
+        msg_id = "msg_talk_v2_" + key(ns) + "_" + key(token, int(message_id), role) if message_id else "msg_talk_v2_" + key(ns) + "_" + uuid.uuid4().hex
         conn.execute("INSERT OR IGNORE INTO workspaces(id, namespace, created_at, updated_at, metadata) VALUES (?, ?, ?, ?, ?)", (f"ws_{ns}", ns, ts, ts, "{}"))
         conn.execute(
             "INSERT OR IGNORE INTO peers(id, namespace, handle, role, created_at, updated_at, metadata) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -346,14 +414,17 @@ def sync_local_memory_message(token: str, role: str, actor: str, message: str, n
             "INSERT OR IGNORE INTO memory_sessions(id, namespace, title, created_at, updated_at, metadata) VALUES (?, ?, ?, ?, ?, ?)",
             (session_id, ns, f"Nextcloud Talk room {_safe_token(token)}", ts, ts, json.dumps({"token": _safe_token(token), "source": "talk_bridge"})),
         )
-        clean_message = _truncate(message, 5000)
+        clean_message = message.strip()
         conn.execute(
             "INSERT OR IGNORE INTO messages(id, namespace, session_id, peer_id, role, content, created_at, metadata) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (msg_id, ns, session_id, peer_id, role, clean_message, ts, json.dumps({"talk_message_id": int(message_id or 0), "source": "talk_bridge"})),
         )
         conn.execute(
-            "INSERT OR IGNORE INTO messages_fts(id, namespace, session_id, peer_id, role, content) VALUES (?, ?, ?, ?, ?, ?)",
-            (msg_id, ns, session_id, peer_id, role, clean_message),
+            """INSERT INTO messages_fts(id, namespace, session_id, peer_id, role, content)
+               SELECT id, namespace, session_id, peer_id, role, content FROM messages
+               WHERE id = ? AND namespace = ? AND NOT EXISTS
+               (SELECT 1 FROM messages_fts WHERE id = ? AND namespace = ?)""",
+            (msg_id, ns, msg_id, ns),
         )
         conn.commit()
     except Exception:
@@ -364,7 +435,12 @@ def sync_local_memory_message(token: str, role: str, actor: str, message: str, n
 
 def _rows_to_lines(rows, label: str, field: str = "content", limit: int = 5) -> list[str]:
     lines = []
+    seen = set()
     for row in rows[:limit]:
+        identity = row["id"] if "id" in row.keys() else str(row)
+        if identity in seen:
+            continue
+        seen.add(identity)
         try:
             text = _truncate(str(row[field]), 650).replace("\n", " ")
             lines.append(f"- {text}")
@@ -373,12 +449,15 @@ def _rows_to_lines(rows, label: str, field: str = "content", limit: int = 5) -> 
     return [label, *lines] if lines else []
 
 
-def build_local_memory_context(query: str, token: str = "", namespace: str | None = None, limit: int = 5) -> str:
+def build_local_memory_context(query: str, token: str = "", namespace: str | None = None, limit: int = 5, user_id: str | None = None) -> str:
+    limit = min(20, max(0, int(limit)))
+    if not (query or "").strip() or limit == 0:
+        return ""
     conn = _db_connect()
     if not conn:
         return ""
     try:
-        ns = _memory_namespace(namespace)
+        ns = _memory_namespace(namespace, user_id)
         _init_memory_tables(conn)
         ts = _now_iso()
         conn.execute(
@@ -387,7 +466,8 @@ def build_local_memory_context(query: str, token: str = "", namespace: str | Non
         )
         q = _fts_query(query)
         retrieval_scope = _memory_retrieval_scope()
-        current_session_id = f"talk_{_safe_token(token)}" if token else ""
+        current_session_id = _session_id(token, ns) if token else ""
+        legacy_session_id = _legacy_session_id(token) if user_id is None and re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", token) else current_session_id
         room_scoped = retrieval_scope == "room" and bool(current_session_id)
         memory_rows = []
         conclusion_rows = []
@@ -395,7 +475,7 @@ def build_local_memory_context(query: str, token: str = "", namespace: str | Non
         representation_rows = []
         try:
             memory_rows = conn.execute(
-                """SELECT m.*, bm25(memories_fts) AS score FROM memories_fts JOIN memories m ON m.id = memories_fts.id
+                """SELECT m.*, bm25(memories_fts) AS score FROM memories_fts JOIN memories m ON m.id = memories_fts.id AND m.namespace = memories_fts.namespace
                    WHERE memories_fts MATCH ? AND m.namespace = ? AND m.status = 'active'
                    ORDER BY score ASC, m.importance DESC LIMIT ?""",
                 (q, ns, limit),
@@ -411,15 +491,15 @@ def build_local_memory_context(query: str, token: str = "", namespace: str | Non
         try:
             if room_scoped:
                 conclusion_rows = conn.execute(
-                    """SELECT c.*, bm25(conclusions_fts) AS score FROM conclusions_fts JOIN conclusions c ON c.id = conclusions_fts.id
+                    """SELECT c.*, bm25(conclusions_fts) AS score FROM conclusions_fts JOIN conclusions c ON c.id = conclusions_fts.id AND c.namespace = conclusions_fts.namespace
                        WHERE conclusions_fts MATCH ? AND c.namespace = ? AND c.status = 'active'
-                         AND (c.session_id = ? OR c.session_id IS NULL OR c.session_id = '')
+                         AND (c.session_id IN (?, ?) OR c.session_id IS NULL OR c.session_id = '')
                        ORDER BY score ASC, c.confidence DESC LIMIT ?""",
-                    (q, ns, current_session_id, limit),
+                    (q, ns, current_session_id, legacy_session_id, limit),
                 ).fetchall()
             else:
                 conclusion_rows = conn.execute(
-                    """SELECT c.*, bm25(conclusions_fts) AS score FROM conclusions_fts JOIN conclusions c ON c.id = conclusions_fts.id
+                    """SELECT c.*, bm25(conclusions_fts) AS score FROM conclusions_fts JOIN conclusions c ON c.id = conclusions_fts.id AND c.namespace = conclusions_fts.namespace
                        WHERE conclusions_fts MATCH ? AND c.namespace = ? AND c.status = 'active'
                        ORDER BY score ASC, c.confidence DESC LIMIT ?""",
                     (q, ns, limit),
@@ -429,14 +509,14 @@ def build_local_memory_context(query: str, token: str = "", namespace: str | Non
         try:
             if room_scoped:
                 message_rows = conn.execute(
-                    """SELECT m.*, bm25(messages_fts) AS score FROM messages_fts JOIN messages m ON m.id = messages_fts.id
-                       WHERE messages_fts MATCH ? AND m.namespace = ? AND m.session_id = ?
+                    """SELECT m.*, bm25(messages_fts) AS score FROM messages_fts JOIN messages m ON m.id = messages_fts.id AND m.namespace = messages_fts.namespace
+                       WHERE messages_fts MATCH ? AND m.namespace = ? AND m.session_id IN (?, ?)
                        ORDER BY score ASC LIMIT ?""",
-                    (q, ns, current_session_id, limit),
+                    (q, ns, current_session_id, legacy_session_id, limit),
                 ).fetchall()
             else:
                 message_rows = conn.execute(
-                    """SELECT m.*, bm25(messages_fts) AS score FROM messages_fts JOIN messages m ON m.id = messages_fts.id
+                    """SELECT m.*, bm25(messages_fts) AS score FROM messages_fts JOIN messages m ON m.id = messages_fts.id AND m.namespace = messages_fts.namespace
                        WHERE messages_fts MATCH ? AND m.namespace = ?
                        ORDER BY score ASC LIMIT ?""",
                     (q, ns, limit),
@@ -459,7 +539,7 @@ def build_local_memory_context(query: str, token: str = "", namespace: str | Non
         parts = [
             "LOCAL SQLITE MEMORY CONTEXT",
             f"Workspace/namespace: {ns}.",
-            f"Retrieval scope: {retrieval_scope}." + (f" Current Talk session_id: {current_session_id}." if current_session_id else ""),
+            f"Retrieval scope: {retrieval_scope}." + (f" Current Talk session_id: {_legacy_session_id(token)}." if current_session_id else ""),
             "Durable memories and global representation cards may describe stable assistant-wide facts; raw indexed Talk messages are room-scoped by default.",
             "Use these as targeted long-term context; do not mix namespaces or treat raw messages as approved durable facts.",
         ]
@@ -471,7 +551,7 @@ def build_local_memory_context(query: str, token: str = "", namespace: str | Non
         ):
             if block:
                 parts.extend(["", *block])
-        return "\n".join(parts) if len(parts) > 3 else ""
+        return bounded_text("\n".join(parts), MAX_PACKET_CHARS, int(os.environ.get("TALK_CONTEXT_MAX_TOKENS", "9000"))) if len(parts) > 3 else ""
     except Exception:
         return ""
     finally:

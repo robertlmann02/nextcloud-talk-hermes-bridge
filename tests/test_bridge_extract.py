@@ -4,6 +4,13 @@ import hashlib
 import os
 import urllib.parse
 import unittest
+import subprocess
+import sys
+import tempfile
+import threading
+from pathlib import Path
+from contextlib import contextmanager
+from types import SimpleNamespace
 from unittest import mock
 
 
@@ -11,6 +18,29 @@ def load_bridge():
     os.environ.setdefault("TALK_BOT_SECRET", "test-secret")
     os.environ.setdefault("NEXTCLOUD_URL", "https://nextcloud.example.test")
     return importlib.import_module("nextcloud_talk_hermes_bridge.bridge")
+
+
+@contextmanager
+def fixture_transport(bridge, output="Done"):
+    """Real benign Python child: offline transport fixture, not Hermes proof."""
+    original_popen = subprocess.Popen
+    original_factory = bridge.HermesClient.from_env
+    captured = {}
+    def launch(cmd, **kwargs):
+        captured["prompt"] = Path(cmd[cmd.index("--query-file") + 1]).read_text()
+        captured["mode"] = Path(cmd[cmd.index("--query-file") + 1]).stat().st_mode & 0o777
+        return original_popen(cmd, **kwargs)
+    def factory(env, **kwargs):
+        kwargs["executable"] = [sys.executable, "-c", "print(" + repr(output) + ")"]
+        kwargs["cwd"] = None
+        return original_factory(env, **kwargs)
+    with mock.patch.object(bridge.HermesClient, "from_env", side_effect=factory), \
+         mock.patch.object(bridge.subprocess, "Popen", side_effect=launch) as popen:
+        popen.fixture_capture = captured
+        yield popen
+        assert captured["mode"] == 0o600
+        assert "-q" not in popen.call_args.args[0]
+        assert captured["prompt"] not in popen.call_args.args[0]
 
 
 def base_payload(content, object_type="Note", actor=None, activity_type="Create"):
@@ -136,31 +166,26 @@ class BridgeExtractTests(unittest.TestCase):
         self.assertIsNone(bridge.extract(payload))
     def test_ask_includes_nextcloud_ai_context_when_available(self):
         bridge = load_bridge()
-        popen_result = mock.Mock()
-        popen_result.communicate.return_value = ("Hermes final reply", "")
-        popen_result.returncode = 0
         with mock.patch.object(bridge, "build_nextcloud_ai_context", return_value="NEXTCLOUD AI / DOCUMENT CONTEXT\nCandidate files:\n1. Manual.pdf"):
-            with mock.patch.object(bridge.subprocess, "Popen", return_value=popen_result) as popen:
+            with fixture_transport(bridge, "Hermes final reply") as popen:
                 reply = bridge.ask("find the manual PDF", "Alex", "BASE CONTEXT", token="room-token", reply_to=42)
         self.assertEqual(reply, "Hermes final reply")
         cmd = popen.call_args.args[0]
-        prompt = cmd[cmd.index("-q") + 1]
+        prompt = popen.fixture_capture["prompt"]
         self.assertIn("BASE CONTEXT", prompt)
         self.assertIn("NEXTCLOUD AI / DOCUMENT CONTEXT", prompt)
         self.assertIn("Manual.pdf", prompt)
 
     def test_ask_exposes_skills_toolset_and_skill_status_rule_in_ephemeral_prompt(self):
         bridge = load_bridge()
-        popen_result = mock.Mock()
-        popen_result.communicate.return_value = ("Done", "")
-        popen_result.returncode = 0
-        with mock.patch.object(bridge.subprocess, "Popen", return_value=popen_result) as popen:
+        # Skill tools require an explicit operator policy, not permissive defaults.
+        with mock.patch.object(bridge, "TOOLSETS", "web,vision,skills"), fixture_transport(bridge) as popen:
             bridge.ask("save this as a skill", "Alex", "", token="room-token", reply_to=42)
         cmd = popen.call_args.args[0]
         env = popen.call_args.kwargs["env"]
         self.assertIn("--toolsets", cmd)
         self.assertIn("skills", cmd[cmd.index("--toolsets") + 1])
-        prompt = cmd[cmd.index("-q") + 1]
+        prompt = popen.fixture_capture["prompt"]
         self.assertNotIn("Skill-management visibility rule", prompt)
         self.assertNotIn("running inside a Nextcloud Talk bridge", prompt)
         ephemeral = env["HERMES_EPHEMERAL_SYSTEM_PROMPT"]
@@ -170,14 +195,11 @@ class BridgeExtractTests(unittest.TestCase):
 
     def test_ask_exposes_current_request_and_source_history_rule_in_ephemeral_prompt(self):
         bridge = load_bridge()
-        popen_result = mock.Mock()
-        popen_result.communicate.return_value = ("Done", "")
-        popen_result.returncode = 0
-        with mock.patch.object(bridge.subprocess, "Popen", return_value=popen_result) as popen:
+        with fixture_transport(bridge) as popen:
             bridge.ask("what did we have before on the GitHub page?", "Alex", "STALE ROOM CONTEXT", token="room-token", reply_to=42)
         cmd = popen.call_args.args[0]
         env = popen.call_args.kwargs["env"]
-        prompt = cmd[cmd.index("-q") + 1]
+        prompt = popen.fixture_capture["prompt"]
         self.assertNotIn("running inside a Nextcloud Talk bridge", prompt)
         self.assertNotIn("current user message as the controlling request", prompt)
         self.assertIn("STALE ROOM CONTEXT", prompt)
@@ -186,15 +208,12 @@ class BridgeExtractTests(unittest.TestCase):
 
     def test_default_prompt_persists_only_per_turn_payload_and_sets_ephemeral_persona(self):
         bridge = load_bridge()
-        popen_result = mock.Mock()
-        popen_result.communicate.return_value = ("Done", "")
-        popen_result.returncode = 0
         context_packet = "NEXTCLOUD TALK CONTEXT PACKET\nCurrent user message (highest priority): hello"
-        with mock.patch.object(bridge.subprocess, "Popen", return_value=popen_result) as popen:
+        with fixture_transport(bridge) as popen:
             bridge.ask("hello", "Alex", context_packet, token="room-token", reply_to=42)
         cmd = popen.call_args.args[0]
         env = popen.call_args.kwargs["env"]
-        prompt = cmd[cmd.index("-q") + 1]
+        prompt = popen.fixture_capture["prompt"]
         self.assertIn(context_packet, prompt)
         self.assertIn("Alex wrote in Nextcloud Talk:\nhello", prompt)
         self.assertNotIn("Role/persona:", prompt)
@@ -213,16 +232,26 @@ class BridgeExtractTests(unittest.TestCase):
 
     def test_resume_session_adds_resume_arg_and_preserves_ephemeral_persona(self):
         bridge = load_bridge()
-        popen_result = mock.Mock()
-        popen_result.communicate.return_value = ("Done", "")
-        popen_result.returncode = 0
         with mock.patch.object(bridge, "RESUME_SESSION", "session-123"), \
-             mock.patch.object(bridge.subprocess, "Popen", return_value=popen_result) as popen:
+             fixture_transport(bridge) as popen:
             bridge.ask("hello", "Alex", "BASE CONTEXT", token="room-token", reply_to=42)
         cmd = popen.call_args.args[0]
         self.assertIn("--resume", cmd)
         self.assertEqual(cmd[cmd.index("--resume") + 1], "session-123")
         self.assertIn("running inside a Nextcloud Talk bridge", popen.call_args.kwargs["env"]["HERMES_EPHEMERAL_SYSTEM_PROMPT"])
+
+    def test_explicit_empty_toolsets_and_declared_scratch_path(self):
+        bridge = load_bridge()
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as root:
+            state = Path(root) / "declared-state"
+            with mock.patch.dict(os.environ, {"TALK_BRIDGE_STATE_DIR": str(state)}, clear=False), \
+                 mock.patch.object(bridge, "TOOLSETS", ""), fixture_transport(bridge) as popen:
+                bridge.ask("hello", "Alex")
+            cmd = popen.call_args.args[0]
+            self.assertEqual(cmd[cmd.index("--toolsets") + 1], "")
+            query_path = Path(cmd[cmd.index("--query-file") + 1])
+            self.assertEqual(query_path.parent, state / "scratch")
+            self.assertFalse(query_path.exists())
 
     def test_slash_status_posts_without_calling_hermes(self):
         bridge = load_bridge()
@@ -414,7 +443,9 @@ class BridgeExtractTests(unittest.TestCase):
 
     def test_approval_prompt_redacts_secret_values(self):
         bridge = load_bridge()
-        prompt = bridge._format_talk_approval_prompt("DANGEROUS COMMAND: run curl -H 'Authorization: Bearer abcdefghijklmnop' TOKEN=supersecretvalue")
+        bearer = "fixture" + "BearerValue123456"
+        prompt = bridge._format_talk_approval_prompt("DANGEROUS COMMAND: run curl -H 'Authorization: Bearer " + bearer + "' TOKEN=supersecretvalue")
+        self.assertNotIn(bearer, prompt)
         self.assertIn("Approval required", prompt)
         self.assertIn("Bearer <redacted>", prompt)
         self.assertIn("TOKEN=<redacted>", prompt)
@@ -425,9 +456,12 @@ class BridgeExtractTests(unittest.TestCase):
         bridge = load_bridge()
         fake_stdin = mock.Mock()
         with mock.patch.object(bridge, "APPROVAL_TIMEOUT", 5), mock.patch.object(bridge, "post", return_value=201):
-            bridge._request_talk_approval("room-a", 10, "DANGEROUS COMMAND: delete test\nChoice [o/s/a/D]:", fake_stdin)
-            self.assertIsNone(bridge.resolve_pending_approval("room-b", "/approve once"))
-            self.assertEqual(bridge.resolve_pending_approval("room-a", "/approve session"), "session")
+            bridge._request_talk_approval("room-a", 10, "DANGEROUS COMMAND: delete test\nChoice [o/s/a/D]:", fake_stdin, actor_id="users/alex")
+            self.assertIsNone(bridge.resolve_pending_approval("room-b", "/approve once", actor_id="users/alex"))
+            self.assertIsNone(bridge.resolve_pending_approval("room-a", "/approve once"))
+            self.assertIsNone(bridge.resolve_pending_approval("room-a", "/approve once", actor_id="users/foreign"))
+            fake_stdin.write.assert_not_called()
+            self.assertEqual(bridge.resolve_pending_approval("room-a", "/approve session", actor_id="users/alex"), "session")
         # Let the waiter write the mapped CLI choice.
         import time
         deadline = time.time() + 2
@@ -438,12 +472,22 @@ class BridgeExtractTests(unittest.TestCase):
 
     def test_ask_approval_mode_uses_stdin_pipe_and_omits_yolo(self):
         bridge = load_bridge()
-        popen_result = mock.Mock()
-        popen_result.returncode = 0
+        # Authenticated execution is injected only at the ask adapter seam.
+        request = object()
+        runtime = SimpleNamespace(request_approval=mock.Mock(return_value="o"))
+        execution = SimpleNamespace(runtime=runtime, cancellation=threading.Event(),
+                                    decision=SimpleNamespace(profile="fixture", toolsets=("skills",)))
+        original_run = bridge.HermesClient.run
+        def run(client, prompt, **kwargs):
+            self.assertIs(kwargs["cancel_event"], execution.cancellation)
+            self.assertEqual(kwargs["approval_callback"](request), "o")
+            return original_run(client, prompt, **kwargs)
         with mock.patch.object(bridge, "APPROVAL_PROMPTS", True), \
-             mock.patch.object(bridge, "_collect_process_with_talk_approvals", return_value=("Done", "", False, False)), \
-             mock.patch.object(bridge.subprocess, "Popen", return_value=popen_result) as popen:
+             mock.patch.object(bridge, "current_execution", return_value=execution), \
+             mock.patch.object(bridge.HermesClient, "run", run), \
+             fixture_transport(bridge) as popen:
             reply = bridge.ask("do protected thing", "Alex", "", token="room-token", reply_to=42)
+        runtime.request_approval.assert_called_once_with(request, execution)
         self.assertEqual(reply, "Done")
         cmd = popen.call_args.args[0]
         self.assertNotIn("--yolo", cmd)

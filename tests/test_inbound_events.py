@@ -168,10 +168,13 @@ class InboundEventsTests(unittest.TestCase):
 
     def test_text_approval_remains_available_without_prompt_id(self):
         pending = self.pending(prompt_message_id=0)
-        self.assertEqual(self.b.resolve_pending_approval('room-token', '/approve once'), 'once')
+        self.assertIsNone(self.b.resolve_pending_approval('room-token', '/approve once'))
+        self.assertIsNone(self.b.resolve_pending_approval('room-token', '/approve once', actor_id='users/other'))
+        self.assertFalse(pending['event'].is_set())
+        self.assertEqual(self.b.resolve_pending_approval('room-token', '/approve once', actor_id='users/alex'), 'once')
         self.assertTrue(pending['event'].is_set())
         self.pending()
-        self.assertIsNone(self.b.resolve_pending_approval('room-token', '/approve always'))
+        self.assertIsNone(self.b.resolve_pending_approval('room-token', '/approve always', actor_id='users/alex'))
         for bad in ('/approve-malicious', '/approve nonsense', '/deny something'):
             self.assertIsNone(self.b._parse_approval_decision(bad))
 
