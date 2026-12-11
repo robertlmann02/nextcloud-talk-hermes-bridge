@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0 — unreleased candidate
+
+- Replace destructive cron-plugin replacement with validated private staging, content hashes, private prior-tree backups, failure rollback, explicit restore, symlink/special-file rejection and serialized idempotent upgrades. CLI defaults to audit; `--apply` is required. Preserve operator-owned extras and never modify configuration or enable plugins automatically.
+- Package the sibling Hermes delivery plugin and bridge migration resources in source/wheels/containers. Make the container model backend explicit rather than install a floating unverified Hermes package.
+- Add Python 3.11–3.14 CI, syntax/regression/build checks, fatal lint, security/dependency/secret scans, least-privilege workflow permissions and build-only ARM64/x86-64 container CI; no automatic image publication.
+- Set example YOLO/hook acceptance off, document explicit-preference preservation, backup/rollback and external-memory migration boundaries, native plugin admission, architecture and deployment acceptance gates.
+- Candidate security/queue/client/context integration remains work in progress; standalone checks are not a final green suite or deployment/live acceptance evidence.
+- Align fresh-install tool grants to `web,vision`, YOLO/hooks off, conversation diagnostics off; document operator-owned per-user policy intersections, optional private profile selection, deny precedence and independent persistence. Native SDK callback modules remain separate from the public CLI path.
+- Metadata version 1.1.0 does not establish a published GHCR image, signed archive or App Store update. Historical 1.0.x release artifacts remain historical; final candidate signing requires new authorized signatures.
+
 ## 1.0.13
 
 - Add bounded inbound reply/thread context, explicitly marked as untrusted quoted data, while preserving outgoing thread support and stable Talk user identity.

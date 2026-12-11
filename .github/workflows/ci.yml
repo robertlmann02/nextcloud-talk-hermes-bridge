@@ -1,19 +1,82 @@
 name: CI
-
 on:
   push:
   pull_request:
-
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.12', '3.13', '3.14']
+    env:
+      HERMES_BIN: /nonexistent/hermes-test-sentinel
+      HERMES_DISABLE_LAZY_INSTALLS: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: ${{ matrix.python }}
       - run: python -m pip install --upgrade pip
-      - run: python -m pip install -e . pytest
-      - run: python -m compileall nextcloud_talk_hermes_bridge
-      - run: python -m pytest -q
-      - run: python scripts/build_appstore_package.py --allow-unsigned
+      - run: python -m pip install . pytest build
+      - name: Syntax and isolated regression tests
+        shell: bash
+        run: |
+          export HOME="$(mktemp -d)" HERMES_HOME="$(mktemp -d)" TMPDIR="$(mktemp -d)"
+          python -m compileall -q nextcloud_talk_hermes_bridge hermes_plugins
+          python -m pytest -q
+          python -m build
+          python scripts/build_appstore_package.py --allow-unsigned
+      - name: Installed-wheel resources and import smoke
+        shell: bash
+        run: |
+          export HOME="$(mktemp -d)" HERMES_HOME="$(mktemp -d)" TMPDIR="$(mktemp -d)"
+          python -m venv "$RUNNER_TEMP/wheel-venv"
+          "$RUNNER_TEMP/wheel-venv/bin/python" -m pip install --no-deps dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/wheel-venv/bin/python" -I - <<'PY'
+          import importlib, importlib.metadata, importlib.resources
+          import pkgutil
+          import nextcloud_talk_hermes_bridge as bridge
+          for module in pkgutil.walk_packages(bridge.__path__, bridge.__name__ + '.'):
+              importlib.import_module(module.name)
+          plugin = importlib.resources.files('hermes_plugins.nextcloud_talk')
+          assert plugin.joinpath('plugin.yaml').read_text()
+          assert plugin.joinpath('adapter.py').read_text()
+          migrations = importlib.resources.files('nextcloud_talk_hermes_bridge').joinpath('migrations')
+          assert migrations.joinpath('__init__.py').read_text()
+          dist = importlib.metadata.distribution('nextcloud-talk-hermes-bridge')
+          assert dist.version == '1.1.0'
+          assert not dist.requires
+          print('Installed-wheel imports and plugin/migration resources verified')
+          PY
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install . ruff bandit pip-audit detect-secrets
+      - name: Fatal syntax and undefined-name lint
+        run: ruff check --select E9,F63,F7,F82 nextcloud_talk_hermes_bridge hermes_plugins
+      - name: High-severity security findings
+        run: bandit -r nextcloud_talk_hermes_bridge hermes_plugins -lll
+      - name: Dependency vulnerabilities
+        run: pip-audit
+      # Deterministic credential fixtures are excluded from heuristic current-tree
+      # scanning; verified history scanning below still covers the complete repo.
+      - name: Current-tree production secret scan
+        shell: bash
+        run: |
+          detect-secrets scan --all-files --exclude-files '^(release/|tests/|\.(pytest|ruff)_cache/|appinfo/signature.json)' > "$RUNNER_TEMP/secrets.json"
+          python -c 'import json,os; d=json.load(open(os.environ["RUNNER_TEMP"]+"/secrets.json")); hits=[(p,r["line_number"],r["type"]) for p,rs in d["results"].items() for r in rs]; print(hits); raise SystemExit(bool(hits))'
+      - name: History secret scan
+        uses: trufflesecurity/trufflehog@v3.93.0
+        with:
+          extra_args: --only-verified

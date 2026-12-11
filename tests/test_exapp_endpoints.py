@@ -2,6 +2,10 @@ import importlib
 import io
 import json
 import os
+import base64
+import tempfile
+from types import SimpleNamespace
+from nextcloud_talk_hermes_bridge.runtime import BridgeRuntime
 import unittest
 from unittest import mock
 
@@ -30,6 +34,11 @@ class FakeHandlerMixin:
 
 
 class ExAppEndpointTests(unittest.TestCase):
+    def setUp(self):
+        self.environment = mock.patch.dict(os.environ, {"APP_SECRET": "fixture-app-secret"})
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+
     def make_handler(self, path):
         bridge = load_bridge()
 
@@ -38,6 +47,14 @@ class ExAppEndpointTests(unittest.TestCase):
 
         h = TestHandler()
         h.path = path
+        h.headers.update({"EX-APP-ID": bridge.APP_ID, "EX-APP-VERSION": bridge.APP_VERSION,
+                          "AUTHORIZATION-APP-API": base64.b64encode(b":fixture-app-secret").decode()})
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        runtime = BridgeRuntime(bridge, env={"TALK_BRIDGE_STATE_DIR": temporary.name,
+                                "TALK_POLICY_MODE": "legacy", "TALK_USER_ISOLATION": "0"}, start_workers=False)
+        self.addCleanup(runtime.close)
+        h.server = SimpleNamespace(runtime=runtime)
         h.wfile = mock.Mock()
         h.wfile.write.side_effect = lambda data: setattr(h, "body", h.body + data)
         return h
@@ -49,6 +66,30 @@ class ExAppEndpointTests(unittest.TestCase):
         payload = json.loads(h.body.decode())
         self.assertEqual(payload["status"], "ok")
         self.assertEqual(payload["app_id"], "hermes_talk_bridge")
+
+    def test_init_without_appapi_authentication_is_rejected(self):
+        h = self.make_handler("/init")
+        h.headers = {}
+        h.do_POST()
+        self.assertEqual(h.status, 401)
+
+    def test_enabled_without_appapi_authentication_cannot_register(self):
+        h = self.make_handler("/enabled?enabled=1")
+        h.headers = {}
+        bridge = load_bridge()
+        with mock.patch.object(bridge, "register_appapi_talk_bot") as registration:
+            h.do_PUT()
+        self.assertEqual(h.status, 401)
+        registration.assert_not_called()
+
+    def test_wrong_appapi_id_cannot_mutate_enabled_state(self):
+        h = self.make_handler("/enabled?enabled=0")
+        h.headers["EX-APP-ID"] = "unrelated-fixture-app"
+        bridge = load_bridge()
+        with mock.patch.object(bridge, "unregister_appapi_talk_bot") as unregister:
+            h.do_PUT()
+        self.assertEqual(h.status, 401)
+        unregister.assert_not_called()
 
     def test_enabled_acknowledges_appapi_lifecycle(self):
         h = self.make_handler("/enabled?enabled=1")
@@ -75,7 +116,6 @@ class ExAppEndpointTests(unittest.TestCase):
     def test_init_acknowledges_appapi_lifecycle(self):
         h = self.make_handler("/init")
         h.rfile = mock.Mock()
-        h.headers = {}
         h.do_POST()
         self.assertEqual(h.status, 200)
         self.assertEqual(json.loads(h.body.decode()), {})

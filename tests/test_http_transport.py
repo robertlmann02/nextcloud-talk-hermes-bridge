@@ -6,6 +6,9 @@ import importlib
 import json
 import queue
 import threading
+import tempfile
+from nextcloud_talk_hermes_bridge.runtime import BridgeRuntime
+from nextcloud_talk_hermes_bridge.server import BoundedHTTPServer
 import unittest
 import urllib.error
 import urllib.parse
@@ -49,25 +52,33 @@ class TransportTests(unittest.TestCase):
         }))
         for name in ["log", "append_turn", "sync_local_memory_message"]:
             self.stack.enter_context(mock.patch.object(self.bridge, name))
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), self.bridge.Handler)
+        self.temporary = tempfile.TemporaryDirectory()
+        self.runtime = BridgeRuntime(self.bridge, env={"TALK_BRIDGE_STATE_DIR": self.temporary.name,
+                                     "TALK_POLICY_MODE": "legacy", "TALK_USER_ISOLATION": "0"})
+        self.server = BoundedHTTPServer(("127.0.0.1", 0), self.bridge.Handler,
+                                        max_connections=4, read_timeout=3)
+        self.server.runtime = self.runtime
         self.threads = [threading.Thread(target=s.serve_forever, daemon=True) for s in [self.nextcloud, self.server]]
         for t in self.threads:
             t.start()
         self.base = f"http://127.0.0.1:{self.server.server_port}"
 
     def tearDown(self):
+        self.runtime.close()
         for s in [self.server, self.nextcloud]:
             s.shutdown()
             s.server_close()
         for t in self.threads:
             t.join(timeout=3)
         self.stack.close()
+        self.temporary.cleanup()
 
     def test_unsigned_webhook_is_rejected_over_http(self):
         req = urllib.request.Request(self.base + "/hook", data=b"{}")
         with self.assertRaises(urllib.error.HTTPError) as error:
             urllib.request.urlopen(req, timeout=3)
         self.assertEqual(error.exception.code, 401)
+        error.exception.close()
         self.assertTrue(self.received.empty())
 
     def test_signed_version_request_posts_signed_reply_over_http(self):

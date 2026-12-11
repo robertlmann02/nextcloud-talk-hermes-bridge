@@ -1,5 +1,7 @@
 # Nextcloud Talk Hermes Bridge
 
+**MannIndustries · 1.1.0 candidate (unreleased).** Integration is work in progress: packaging or standalone tests do not establish a green full suite, production readiness, deployment or App Store release. See [upgrade/rollback](docs/upgrade.md), [architecture/status](docs/architecture.md), [security](SECURITY.md) and [installation](docs/installation.md).
+
 
 A small webhook bridge that connects a Nextcloud Talk bot to [Hermes Agent](https://hermes-agent.nousresearch.com/docs).
 
@@ -37,12 +39,12 @@ It receives signed Nextcloud Talk bot webhook events, runs `hermes chat -q` with
 ## Install
 
 ```bash
-git clone https://github.com/YOUR-ORG/nextcloud-talk-hermes-bridge.git
+git clone https://github.com/robertlmann02/nextcloud-talk-hermes-bridge.git
 cd nextcloud-talk-hermes-bridge
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -e .
-cp .env.example .env
+test -e .env || (umask 077; cp .env.example .env)
 ```
 
 Edit `.env`:
@@ -60,6 +62,13 @@ NEXTCLOUD_URL=https://nextcloud.example.com
 TALK_BRIDGE_PORT=8788
 HERMES_BIN=/path/to/hermes
 HERMES_PROFILE=default
+HERMES_TOOLSETS=web,vision
+HERMES_YOLO=0
+HERMES_ACCEPT_HOOKS=0
+TALK_LOG_CONVERSATIONS=0
+# Exact stable IDs, not display names; empty grants deny in secure mode.
+TALK_AUTHORIZED_USERS=alice
+TALK_ALLOWED_ROOMS=example-room
 HERMES_HOME_DIR=/home/your-user
 ASSISTANT_NAME=Hermes Talk Assistant
 ASSISTANT_ROLE=You are a helpful private assistant inside Nextcloud Talk.
@@ -140,11 +149,13 @@ The bridge handles:
 - `TALK_BOT_DESCRIPTION`: description used when auto-registering the Talk bot through AppAPI.
 - `TALK_BOT_SECRET`: legacy/manual Talk bot shared secret fallback. AppAPI ExApp installs on Talk/Spreed 24.0.5 or newer generate and persist this automatically instead.
 - `TALK_DELIVER_SECRET`: separate bearer token for proactive outbound delivery calls to `/deliver`. Keep this distinct from any Talk bot secret.
-- `HERMES_TOOLSETS`: comma-separated toolsets exposed to Hermes.
+- `HERMES_TOOLSETS`: comma-separated operator ceiling, default `web,vision`; room and per-user JSON policy can narrow it. See [policy configuration](docs/operator-policy.md).
+- `TALK_POLICY_USERS`: operator-defined JSON keyed by stable actor ID, supporting tool restrictions, optional private profile and explicit deny; conflicting room/user profiles fail closed, and deny overrides admin.
+- `TALK_LOG_CONVERSATIONS`: optional sensitive diagnostic content, off by default. This does not disable queue/state, room context, memory or native Hermes session persistence.
 - `HERMES_SKILLS`: comma-separated skills to pre-load.
 - `TALK_BRIDGE_SKILL_STATUS`: `1`/`0` toggle. When enabled, the bridge prompt tells Hermes to explicitly report any skill creation, patch, edit, or deletion in its final Talk reply, including the skill names changed.
 - `TALK_RECEIVED_REACTION`: optional emoji reaction, recommended `👀`, that the bridge adds to an inbound Talk message before Hermes starts working. Reaction failures are logged but never block the final reply or background heartbeat messages.
-- `HERMES_YOLO`: `1` enables non-interactive tool execution. Set to `0` if you want a safer/default Hermes mode.
+- `HERMES_YOLO`: `1` enables non-interactive tool execution. New installations should leave this `0` and `HERMES_ACCEPT_HOOKS=0`; preserve explicit existing upgrade preferences.
 - `TALK_BRIDGE_SOFT_TIMEOUT`: seconds before the bridge posts a “still working” notice and keeps waiting. Recommended production default: `180`.
 - `TALK_BRIDGE_HARD_TIMEOUT`: maximum runtime before stopping the Hermes process. Default: `86400` (24 hours). Set a smaller ceiling, such as `3600`, for lower-cost unattended workloads. This is a request ceiling, not a promise to bypass provider, individual-tool, inactivity, or agent-turn limits.
 - `TALK_BRIDGE_BACKGROUND_HEARTBEAT`: seconds between long-running background heartbeat messages. Recommended production default: `180`.
@@ -157,7 +168,7 @@ The bridge handles:
 - `TALK_MEMORY_RETRIEVAL_SCOPE`: `room` by default. Room mode keeps raw indexed Talk messages limited to the current room/session while still allowing durable namespace memories and representation cards. Set to `workspace` only for deliberate cross-room diagnostics.
 - `TALK_APPROVAL_PROMPTS`: optional approval broker. Set to `1` to relay Hermes protected-action prompts into the same Talk room. Approval replies supported: `/approve once`, `/approve session`, `/approve always`, `/deny`, plus simple yes/no aliases. When enabled, the bridge omits `--yolo` so Hermes can request approvals.
 - `TALK_APPROVAL_TIMEOUT`: approval wait timeout in seconds, default `300`; timeout denies fail-closed.
-- `TALK_APPROVAL_ADMIN_ACTORS`: optional exact raw actor-ID allowlist for reaction approval controls; the originating actor is otherwise required. Text approvals retain the documented same-room authorization model.
+- `TALK_APPROVAL_ADMIN_ACTORS`: optional exact raw actor-ID allowlist for reaction approval controls; the originating actor is otherwise required. The 1.0.13 text path was only room-bound; do not expose that legacy behavior to untrusted participants. Candidate actor binding requires regression verification before deployment.
 - `TALK_EVENT_NOTIFICATIONS`: `0` by default; optional deterministic notices for supported typed reaction/participant events, never an instruction to start Hermes.
 
 Detailed configuration, security boundaries, and limitations:
@@ -196,7 +207,9 @@ Optional image/media vision settings:
 For Hermes cron, this repository ships a native `nextcloud_talk` delivery integration. Install the bridge package, then install the bundled Hermes platform into the Hermes Agent tree:
 
 ```bash
-nextcloud-talk-hermes-cron-install --hermes-repo /path/to/hermes-agent
+nextcloud-talk-hermes-cron-install --hermes-repo /path/to/hermes-agent --dry-run
+# After reviewing and stopping the selected gateway with operator approval:
+nextcloud-talk-hermes-cron-install --hermes-repo /path/to/hermes-agent --apply
 ```
 
 Set the Hermes gateway environment:
@@ -207,7 +220,16 @@ NEXTCLOUD_TALK_HOME_ROOM=abc123
 NEXTCLOUD_TALK_DELIVER_SECRET=replace-with-bridge-delivery-api-key
 ```
 
-After restarting Hermes gateway, cron jobs can use native delivery:
+File installation never enables plugins or edits Hermes core/config. On newer Hermes,
+inspect `hermes --profile <name> plugins list`; explicitly enable the exact reported
+ID with `hermes --profile <name> plugins enable nextcloud_talk-platform` only if
+listed and authorized. Do not bypass admission by editing enabled flags. Follow
+[upgrade guidance](docs/upgrade.md) for fixed-environment launcher restrictions.
+Restart the selected gateway only with approval, then verify automatic due-time
+delivery and the actual room receipt. Plugin listing or manual delivery is not
+end-to-end scheduling proof.
+
+After those compatibility gates, cron jobs can use native delivery:
 
 ```bash
 hermes cron create "0 8 * * *" "Write a short morning status report." --deliver nextcloud_talk
@@ -243,7 +265,7 @@ When delivery succeeds, the bridge records the outbound assistant message in the
 
 ## Hermes skill creation from Talk
 
-The bridge can let Hermes create or update skills when the deployed Hermes profile has the `skills` toolset enabled. The default `HERMES_TOOLSETS` includes `skills`, so a trusted deployment can create, patch, edit, or delete skills using the normal Hermes skill tools.
+The bridge can let Hermes create or update skills only when an operator explicitly grants the `skills` toolset and the selected Hermes profile permits it. Fresh installs default to `HERMES_TOOLSETS=web,vision`, not skill writing, terminal access or delegation. Global, room and per-user tool grants intersect; a user cannot expand them by asking in a message. See [operator policy and private logging](docs/operator-policy.md).
 
 For visibility in Nextcloud Talk, `TALK_BRIDGE_SKILL_STATUS=1` is enabled by default. With that setting, the bridge instructs Hermes to state skill changes in the final Talk reply, for example:
 
@@ -316,10 +338,10 @@ This is local-only storage. It does not require a cloud memory provider.
 
 ```bash
 python -m compileall nextcloud_talk_hermes_bridge
-python -m nextcloud_talk_hermes_bridge.bridge
+python -m unittest discover -s tests -q
 ```
 
-The second command needs environment variables and will start the server.
+Use disposable HOME/HERMES_HOME directories without live credentials.
 
 ## Nextcloud App Store / AppAPI ExApp package
 

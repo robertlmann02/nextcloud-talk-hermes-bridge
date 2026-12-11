@@ -30,17 +30,25 @@ from .talk_context import append_turn, build_context_packet, reset_context, sync
 from .talk_voice_transcribe import transcribe_from_talk_params
 from .talk_media_resolve import describe_talk_image_for_vision
 from .talk_document_resolve import describe_talk_pdf_for_hermes
+from .config import BridgeSettings
+from .hermes_client import HermesClient
+from .runtime import BridgeRuntime, current_execution, ExecutionUncertain
+from .server import BoundedHTTPServer
+from .events import parse_json_body
+from .security import SecurityError, validated_content_length, authorize_lifecycle, verify_bearer, RateLimiter
+from .job_queue import QueueFull, StateConflict
+from .logging_config import configure_logging, configure_private_content_logging
 
 APP_NAME = os.environ.get("TALK_BRIDGE_APP_NAME", "nextcloud-talk-hermes-bridge")
 APP_ID = os.environ.get("APP_ID", "hermes_talk_bridge")
-APP_VERSION = os.environ.get("APP_VERSION", "1.0.13")
+APP_VERSION = os.environ.get("APP_VERSION", "1.1.0")
 SECRET = os.environ.get("TALK_BOT_SECRET") or os.environ.get("APP_SECRET") or ""
 DELIVER_SECRET = os.environ.get("TALK_DELIVER_SECRET") or os.environ.get("HERMES_TALK_DELIVER_SECRET") or ""
 NEXTCLOUD_URL = os.environ.get("NEXTCLOUD_URL", "http://nextcloud.local").rstrip("/")
 HERMES = os.environ.get("HERMES_BIN", "hermes")
 HERMES_PROFILE = os.environ.get("HERMES_PROFILE", "default")
 HERMES_HOME_DIR = os.environ.get("HERMES_HOME_DIR", str(Path.home()))
-SOURCE_NAME = os.environ.get("HERMES_SOURCE", "nextcloud-talk-hermes-bridge")
+SOURCE_NAME = os.environ.get("HERMES_SESSION_SOURCE", "tool")
 LOG = Path(os.environ.get("TALK_BRIDGE_LOG", str(Path.home() / ".local/state/nextcloud-talk-hermes-bridge/bridge.log")))
 PORT = int(os.environ.get("TALK_BRIDGE_PORT") or os.environ.get("APP_PORT", "8788"))
 BIND = os.environ.get("TALK_BRIDGE_BIND") or os.environ.get("APP_HOST", "0.0.0.0")
@@ -51,7 +59,7 @@ ASSISTANT_ROLE = os.environ.get(
 )
 TOOLSETS = os.environ.get(
     "HERMES_TOOLSETS",
-    "terminal,file,code_execution,skills,memory,session_search,cronjob,web,vision,delegation",
+    "web,vision",
 )
 SKILLS = os.environ.get("HERMES_SKILLS", "")
 SKILL_STATUS_ENABLED = os.environ.get("TALK_BRIDGE_SKILL_STATUS", "1").lower() in {"1", "true", "yes", "on"}
@@ -60,9 +68,9 @@ MAX_TURNS = os.environ.get("HERMES_MAX_TURNS", "90")
 SOFT_TIMEOUT = int(os.environ.get("TALK_BRIDGE_SOFT_TIMEOUT", "180"))
 HARD_TIMEOUT = int(os.environ.get("TALK_BRIDGE_HARD_TIMEOUT", "86400"))
 HEARTBEAT_INTERVAL = int(os.environ.get("TALK_BRIDGE_BACKGROUND_HEARTBEAT", "180"))
-ENABLE_YOLO = os.environ.get("HERMES_YOLO", "1").lower() in {"1", "true", "yes", "on"}
-ACCEPT_HOOKS = os.environ.get("HERMES_ACCEPT_HOOKS", "1").lower() in {"1", "true", "yes", "on"}
-APPROVAL_PROMPTS = os.environ.get("TALK_APPROVAL_PROMPTS", "0").lower() in {"1", "true", "yes", "on"}
+ENABLE_YOLO = os.environ.get("HERMES_YOLO", "0").lower() in {"1", "true", "yes", "on"}
+ACCEPT_HOOKS = os.environ.get("HERMES_ACCEPT_HOOKS", "0").lower() in {"1", "true", "yes", "on"}
+APPROVAL_PROMPTS = os.environ.get("TALK_APPROVAL_PROMPTS", "1").lower() in {"1", "true", "yes", "on"}
 APPROVAL_TIMEOUT = int(os.environ.get("TALK_APPROVAL_TIMEOUT", "300"))
 RESUME_SESSION = (
     os.environ.get("TALK_HERMES_RESUME_SESSION")
@@ -72,6 +80,10 @@ RESUME_SESSION = (
 ).strip()
 _PENDING_APPROVALS: dict[str, dict] = {}
 _PENDING_APPROVALS_LOCK = threading.Lock()
+_METADATA_LOGGER = None
+_CONTENT_LOGGER = None
+_LOG_INIT_LOCK = threading.Lock()
+_REQUEST_RATE = RateLimiter(capacity=60, refill_per_second=1)
 TALK_BOT_ROUTE = os.environ.get("TALK_BOT_ROUTE", "/hook")
 TALK_BOT_NAME = os.environ.get("TALK_BOT_NAME", ASSISTANT_NAME)
 TALK_BOT_DESCRIPTION = os.environ.get(
@@ -81,10 +93,27 @@ TALK_BOT_DESCRIPTION = os.environ.get(
 
 
 def log(msg: str) -> None:
-    LOG.parent.mkdir(parents=True, exist_ok=True)
-    with LOG.open("a", encoding="utf-8") as f:
-        f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
-
+    # Default logging never persists caller-supplied messages or exception text.
+    global _METADATA_LOGGER, _CONTENT_LOGGER
+    with _LOG_INIT_LOCK:
+        if _METADATA_LOGGER is None:
+            settings = BridgeSettings.from_env()
+            explicit_path = bool(os.environ.get("TALK_BRIDGE_LOG"))
+            directory = LOG.parent if explicit_path else settings.state_dir / "logs"
+            _METADATA_LOGGER = configure_logging(
+                directory, max_bytes=settings.log_max_bytes, backups=settings.log_backup_count,
+                filename=LOG.name if explicit_path else "bridge.jsonl",
+                manage_directory_permissions=not explicit_path)
+            if settings.log_conversations:
+                known = [value for key, value in os.environ.items()
+                         if any(word in key.upper() for word in ("PASSWORD", "SECRET", "TOKEN", "API_KEY"))]
+                known.extend(value for value in (SECRET, DELIVER_SECRET) if value)
+                _CONTENT_LOGGER = configure_private_content_logging(
+                    settings.state_dir / "private-content-logs", enabled=True, known_secrets=known,
+                    max_bytes=settings.log_max_bytes, backups=settings.log_backup_count)
+    _METADATA_LOGGER.info("", extra={"event": "bridge.diagnostic"})
+    if _CONTENT_LOGGER is not None:
+        _CONTENT_LOGGER.info(msg)
 
 def _state_dir() -> Path:
     """Return durable bridge state storage for generated AppAPI data."""
@@ -348,7 +377,7 @@ def _extract_protocol_event(payload_type: str, obj: dict, identity: dict) -> dic
     return event
 
 
-def extract(payload: dict) -> dict | None:
+def extract(payload: dict, *, enrich_media: bool = True) -> dict | None:
     # Normal Talk text arrives as ActivityStreams Create. Voice/file shares can
     # arrive as a non-Create activity carrying JSON content like
     # {"message":"file_shared", ...}; do not drop those before inspecting the
@@ -445,7 +474,7 @@ def extract(payload: dict) -> dict | None:
         or str(mime_type).lower().startswith("audio/")
         or looks_audio_file
     )
-    if is_audio_payload:
+    if is_audio_payload and enrich_media:
         transcript = transcribe_from_talk_params(params)
         if transcript:
             msg = f"A voice message was shared in Nextcloud Talk. Transcription: {transcript}"
@@ -457,7 +486,7 @@ def extract(payload: dict) -> dict | None:
     image_exts = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif")
     looks_image_file = file_name.lower().endswith(image_exts) or file_path.lower().endswith(image_exts)
     is_image_payload = str(mime_type).lower().startswith("image/") or looks_image_file
-    if is_image_payload:
+    if is_image_payload and enrich_media:
         vision_context = describe_talk_image_for_vision(params, display_name=file_name or file_path or "uploaded image")
         if vision_context:
             msg = (msg + "\n" + vision_context).strip()
@@ -465,7 +494,7 @@ def extract(payload: dict) -> dict | None:
             msg = (msg + "\nThis appears to be an image, but the bridge could not resolve a local readable copy yet.").strip()
     is_pdf_payload = (str(mime_type).lower().split(";", 1)[0] == "application/pdf"
                       or file_name.lower().endswith(".pdf") or file_path.lower().endswith(".pdf"))
-    if is_pdf_payload:
+    if is_pdf_payload and enrich_media:
         document_context = describe_talk_pdf_for_hermes(params, actor_user_id=actor_user_id)
         if document_context:
             msg = (msg + "\n" + document_context).strip()
@@ -512,7 +541,7 @@ def _parse_approval_decision(message: str) -> str | None:
     return None
 
 
-def resolve_pending_approval(token: str, message: str) -> str | None:
+def resolve_pending_approval(token: str, message: str, *, actor_id: str = "") -> str | None:
     decision = _parse_approval_decision(message)
     if decision is None:
         return None
@@ -520,6 +549,9 @@ def resolve_pending_approval(token: str, message: str) -> str | None:
     with _PENDING_APPROVALS_LOCK:
         pending = _PENDING_APPROVALS.get(key)
         if not pending or not _approval_is_open(pending):
+            return None
+        admins = {v.strip() for v in os.environ.get("TALK_APPROVAL_ADMIN_ACTORS", "").split(",") if v.strip()}
+        if not actor_id or not (actor_id == pending.get("actor_id") or actor_id in admins):
             return None
         if decision == "always" and not pending.get("allow_permanent", True):
             return None
@@ -710,7 +742,7 @@ def _extract_slash_command(message: str) -> tuple[str, str] | None:
     return m.group(1).lower(), (m.group(2) or "").strip()
 
 
-def handle_slash_command(ev: dict, namespace: str) -> str | None:
+def handle_slash_command(ev: dict, namespace: str, *, context_options: dict | None = None) -> str | None:
     if ev.get("event_kind", "message") != "message":
         return None
     parsed = _extract_slash_command(ev.get("message", ""))
@@ -805,7 +837,7 @@ def handle_slash_command(ev: dict, namespace: str) -> str | None:
     if command == "tools":
         return f"Enabled Hermes toolsets for {ASSISTANT_NAME}:\n{TOOLSETS}"
     if command in {"reset", "new"}:
-        removed = reset_context(ev.get("token", ""), APP_NAME)
+        removed = reset_context(ev.get("token", ""), APP_NAME, **(context_options or {}))
         verb = "Started a new Talk context" if command == "new" else "Reset this room's short-term Talk context"
         return f"{verb} for {ASSISTANT_NAME}. Removed {removed} context file(s). Durable Mann_Memory was not deleted."
     if command == "version":
@@ -953,112 +985,64 @@ def build_prompt(
     return (build_persona_system_prompt() + "\n\n" + per_turn).strip() + "\n"
 
 
-def ask(
-    message: str,
-    actor: str,
-    context_packet: str = "",
-    token: str = "",
-    reply_to: int = 0,
-    actor_identity: str = "",
-    actor_user_id: str = "",
-    actor_id: str = "",
-) -> str:
-    extra_context = build_nextcloud_ai_context(message, token=token, actor=actor)
-    if extra_context:
-        context_packet = (context_packet + "\n\n" + extra_context).strip()
+def ask(message: str, actor: str, context_packet: str = "", token: str = "", reply_to: int = 0,
+        actor_identity: str = "", actor_user_id: str = "", actor_id: str = "") -> str:
+    extra = build_nextcloud_ai_context(message, token=token, actor=actor)
+    if extra:
+        context_packet = (context_packet + "\n\n" + extra).strip()
     prompt = build_prompt(message, actor, context_packet, actor_identity, actor_user_id, actor_id)
-    cmd = [
-        HERMES,
-        "--profile",
-        HERMES_PROFILE,
-        "chat",
-        "-q",
-        prompt,
-        "--source",
-        SOURCE_NAME,
-        "--quiet",
-        "--toolsets",
-        TOOLSETS,
-        "--max-turns",
-        MAX_TURNS,
-    ]
-    if RESUME_SESSION:
-        cmd.extend(["--resume", RESUME_SESSION])
-    if SKILLS:
-        cmd.extend(["--skills", SKILLS])
-    if ACCEPT_HOOKS:
-        cmd.append("--accept-hooks")
-    if ENABLE_YOLO and not APPROVAL_PROMPTS:
-        cmd.append("--yolo")
-
-    env = {**os.environ, "HOME": HERMES_HOME_DIR, "TERM": "dumb", "NO_COLOR": "1", "PYTHONUNBUFFERED": "1"}
+    execution = current_execution()
+    env = {**os.environ, "HOME": HERMES_HOME_DIR, "TERM": "dumb", "NO_COLOR": "1"}
+    if execution:
+        from .permissions import PermissionPolicy
+        policy = getattr(execution.runtime, "policy", None)
+        if isinstance(policy, PermissionPolicy):
+            policy.assert_native_profile_boundary(execution.decision)
     if _persona_system_prompt_enabled():
-        persona_prompt = build_persona_system_prompt()
-        existing_ephemeral = env.get("HERMES_EPHEMERAL_SYSTEM_PROMPT", "").strip()
-        env["HERMES_EPHEMERAL_SYSTEM_PROMPT"] = (
-            (existing_ephemeral + "\n\n" + persona_prompt).strip() if existing_ephemeral else persona_prompt
-        )
-    try:
-        start = time.time()
-        proc = subprocess.Popen(
-            cmd,
-            cwd=HERMES_HOME_DIR,
-            env=env,
-            text=True,
-            stdin=subprocess.PIPE if APPROVAL_PROMPTS else None,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            bufsize=0 if APPROVAL_PROMPTS else -1,
-            start_new_session=True,
-        )
-        if APPROVAL_PROMPTS:
-            out, err, background_notice_sent, hard_timeout = _collect_process_with_talk_approvals(proc, token, reply_to, start, actor_id=actor_id)
-            if hard_timeout:
-                return f"I kept working in background mode but hit the {HARD_TIMEOUT // 60}-minute hard limit, so I stopped the run."
-        else:
-            background_notice_sent = False
-            try:
-                out, err = proc.communicate(timeout=SOFT_TIMEOUT)
-            except subprocess.TimeoutExpired:
-                background_notice_sent = True
-                log(f"hermes exceeded {SOFT_TIMEOUT}s; moving to Talk background wait")
-                if token:
-                    post(token, "This is taking longer than normal, so I am keeping the Talk run alive in background mode and will post the result here when it finishes.", reply_to)
-                deadline = start + HARD_TIMEOUT
-                next_heartbeat = time.time() + HEARTBEAT_INTERVAL
-                while proc.poll() is None and time.time() < deadline:
-                    time.sleep(2)
-                    if token and time.time() >= next_heartbeat:
-                        elapsed = int(time.time() - start)
-                        post(token, f"Still working in Nextcloud Talk background mode — {elapsed} seconds elapsed.", reply_to)
-                        next_heartbeat = time.time() + HEARTBEAT_INTERVAL
-                if proc.poll() is None:
-                    try:
-                        os.killpg(proc.pid, signal.SIGTERM)
-                        time.sleep(2)
-                        if proc.poll() is None:
-                            os.killpg(proc.pid, signal.SIGKILL)
-                        try:
-                            proc.communicate(timeout=5)
-                        except Exception:
-                            pass
-                    except Exception as e:
-                        log(f"hard-timeout cleanup exception: {e!r}")
-                    return f"I kept working in background mode but hit the {HARD_TIMEOUT // 60}-minute hard limit, so I stopped the run."
-                out, err = proc.communicate(timeout=10)
-        elapsed = time.time() - start
-        log(f"hermes completed rc={proc.returncode} elapsed={elapsed:.1f}s background={background_notice_sent}")
-        if proc.returncode != 0:
-            log(f"hermes failed rc={proc.returncode} stdout={(out or '')[-1000:]} stderr={(err or '')[-2000:]}")
-            return "I hit an internal Hermes bridge error while answering. Please check the bridge logs."
-        reply = clean(out) or "I did not get a usable response. Try again in a minute."
-        if background_notice_sent:
-            return "Finished the Nextcloud Talk background run:\n\n" + reply
-        return reply
-    except Exception as e:
-        log(f"ask exception: {e!r}")
-        return "I hit an internal error while answering."
-
+        previous = env.get("HERMES_EPHEMERAL_SYSTEM_PROMPT", "").strip()
+        env["HERMES_EPHEMERAL_SYSTEM_PROMPT"] = (previous + "\n\n" + build_persona_system_prompt()).strip()
+    profile = execution.decision.profile if execution else HERMES_PROFILE
+    tools = ",".join(execution.decision.toolsets) if execution else TOOLSETS
+    settings = BridgeSettings.from_env(env)
+    scratch = settings.state_dir / "scratch"
+    scratch.mkdir(parents=True, exist_ok=True, mode=0o700)
+    client = HermesClient.from_env(
+        env, executable=HERMES, profile=profile or "default", toolsets=tools,
+        scratch_dir=scratch, max_turns=int(MAX_TURNS), skills=SKILLS,
+        resume_session=RESUME_SESSION, yolo=ENABLE_YOLO and not APPROVAL_PROMPTS,
+        accept_hooks=ACCEPT_HOOKS, soft_timeout=SOFT_TIMEOUT, hard_timeout=HARD_TIMEOUT,
+        heartbeat_interval=HEARTBEAT_INTERVAL, output_limit=settings.output_max_chars,
+    )
+    approval = (lambda request: execution.runtime.request_approval(request, execution)) if execution and APPROVAL_PROMPTS else None
+    def progress(kind, elapsed):
+        if token:
+            notice = ("This is taking longer than normal; I am continuing in background mode."
+                      if kind == "background" else "Still working in Nextcloud Talk background mode.")
+            post(token, notice, reply_to)
+    result = client.run(prompt, cancel_event=execution.cancellation if execution else None,
+                        approval_callback=approval, progress_callback=progress if token else None)
+    if getattr(result, "needs_review", False):
+        if execution:
+            raise ExecutionUncertain("native_execution_settlement_unconfirmed")
+        if result.timed_out:
+            return "The run reached its configured hard limit; completion is unconfirmed. Review native execution before retrying."
+        return "The run's completion is unconfirmed; review its native execution before retrying."
+    if result.cancelled or result.timed_out:
+        if execution and not getattr(result, "cancellation_confirmed", False):
+            raise ExecutionUncertain("native_cancellation_unconfirmed")
+        if execution:
+            raise ExecutionUncertain("execution_cancelled_or_timed_out")
+        return "The run was cancelled or reached its configured hard limit; review status before retrying."
+    if result.returncode != 0:
+        if execution:
+            raise ExecutionUncertain("hermes_execution_failed")
+        return "I hit an internal Hermes bridge error while answering. Check private diagnostics."
+    reply = clean(result.stdout)
+    if not reply:
+        if execution:
+            raise ExecutionUncertain("empty_hermes_result")
+        return "I did not get a usable response. Try again in a minute."
+    return ("Finished the Nextcloud Talk background run:\n\n" + reply) if result.background_notice_sent else reply
 
 def post(
     token: str,
@@ -1226,6 +1210,37 @@ def deliver(
     return {"ok": True, "status": "delivered", "room_token": token, "post_status": status}
 
 
+def _post_final(token: str, message: str, reply_to: int = 0):
+    execution = current_execution()
+    if execution is None:
+        return post(token, message, reply_to)
+    if token != execution.decision.room_id:
+        raise PermissionError("reply_route_changed")
+    key = "reply:" + execution.job_id
+    ledger = execution.runtime.queue
+    reservation = ledger.reserve_delivery(key, {"room": token, "message": message, "reply_to": reply_to},
+                                          job_id=execution.job_id)
+    if not reservation["created"]:
+        receipt = ledger.get_delivery(key)
+        if receipt and receipt["state"] == "sent":
+            return 201
+        raise ExecutionUncertain("reply_delivery_unconfirmed")
+    result = {}
+    status = post(token, message, reply_to, reference_id=hashlib.sha256(key.encode()).hexdigest(),
+                  _message_result=result)
+    if status not in {200, 201}:
+        ledger.mark_delivery_ambiguous(key)
+        raise ExecutionUncertain("reply_delivery_unconfirmed")
+    ledger.mark_delivery_sent(key, remote_id=str(result.get("message_id") or ""))
+    return status
+
+
+def resolve_callback(event: dict, runtime) -> bool:
+    """Consume authenticated callback controls before ordinary queue admission."""
+    from .callbacks import get_broker
+    return get_broker(runtime).resolve(event)
+
+
 def handle(ev: dict) -> None:
     kind = ev.get("event_kind", "message")
     if kind != "message":
@@ -1239,7 +1254,7 @@ def handle(ev: dict) -> None:
             post(ev["token"], f"Talk event received: {kind}.")
         return
     log(f"message from {ev['actor_name']} token={ev['token']} id={ev['message_id']}: {ev['message'][:250]!r}")
-    approval_decision = resolve_pending_approval(ev["token"], ev["message"])
+    approval_decision = resolve_pending_approval(ev["token"], ev["message"], actor_id=ev.get("actor_id", ""))
     if approval_decision is not None:
         label = "approved" if approval_decision != "deny" else "denied"
         post(ev["token"], f"Approval {label}: {approval_decision}.", ev["message_id"])
@@ -1249,13 +1264,27 @@ def handle(ev: dict) -> None:
     except Exception as e:
         log(f"received acknowledgement reaction failed: {e!r}")
     namespace = os.environ.get("TALK_MEMORY_NAMESPACE", HERMES_PROFILE or "default")
-    command_reply = handle_slash_command(ev, namespace)
+    execution = current_execution()
+    history_options = {}
+    provider_options = {}
+    packet_options = {}
+    if execution:
+        routed_profile = execution.decision.profile != HERMES_PROFILE
+        if routed_profile:
+            namespace = execution.decision.profile
+        if execution.runtime.policy.user_isolation or routed_profile:
+            user_id = execution.decision.actor_id if execution.runtime.policy.user_isolation else ""
+            history_options = {"namespace": namespace, "user_id": user_id}
+            provider_options = {"user_id": user_id}
+            packet_options = {"context_namespace": namespace, "user_id": user_id}
+    command_reply = (handle_slash_command(ev, namespace, context_options=history_options)
+                     if execution else handle_slash_command(ev, namespace))
     if command_reply is not None:
-        append_turn(ev["token"], "user", ev["actor_name"], ev["message"], ev["message_id"], app_name=APP_NAME)
-        append_turn(ev["token"], "assistant", ASSISTANT_NAME, command_reply, 0, app_name=APP_NAME)
-        post(ev["token"], command_reply, ev["message_id"])
+        append_turn(ev["token"], "user", ev["actor_name"], ev["message"], ev["message_id"], app_name=APP_NAME, **history_options)
+        append_turn(ev["token"], "assistant", ASSISTANT_NAME, command_reply, 0, app_name=APP_NAME, **history_options)
+        _post_final(ev["token"], command_reply, ev["message_id"])
         return
-    append_turn(ev["token"], "user", ev["actor_name"], ev["message"], ev["message_id"], app_name=APP_NAME)
+    append_turn(ev["token"], "user", ev["actor_name"], ev["message"], ev["message_id"], app_name=APP_NAME, **history_options)
     sync_local_memory_message(
         ev["token"],
         "user",
@@ -1263,6 +1292,7 @@ def handle(ev: dict) -> None:
         ev["message"],
         namespace=namespace,
         message_id=ev["message_id"],
+        **provider_options,
     )
     context_packet = build_context_packet(
         ev["token"],
@@ -1271,6 +1301,7 @@ def handle(ev: dict) -> None:
         current_message=ev["message"],
         namespace=namespace,
         include_history=_include_talk_history_in_context(),
+        **packet_options,
     )
     reply_context = _reply_context_packet(ev)
     if reply_context:
@@ -1293,129 +1324,186 @@ def handle(ev: dict) -> None:
         ev.get("actor_user_id", ""),
         ev.get("actor_id", ""),
     )
-    append_turn(ev["token"], "assistant", ASSISTANT_NAME, reply, 0, app_name=APP_NAME)
-    sync_local_memory_message(ev["token"], "assistant", ASSISTANT_NAME, reply, namespace=namespace)
-    post(ev["token"], reply, ev["message_id"])
+    append_turn(ev["token"], "assistant", ASSISTANT_NAME, reply, 0, app_name=APP_NAME, **history_options)
+    sync_local_memory_message(ev["token"], "assistant", ASSISTANT_NAME, reply, namespace=namespace, **provider_options)
+    _post_final(ev["token"], reply, ev["message_id"])
 
 
 class Handler(BaseHTTPRequestHandler):
-    def log_message(self, format, *args):  # noqa: A002 - matches BaseHTTPRequestHandler signature
-        log("http " + format % args)
+    def log_message(self, format, *args):
+        log("http.request")
 
     def _write_json(self, status: int, payload: dict) -> None:
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
         self.end_headers()
+        self.close_connection = True
         self.wfile.write(body)
 
+    def _runtime(self):
+        server = getattr(self, "server", None)
+        return getattr(server, "runtime", None)
+
+    def _settings(self):
+        runtime = self._runtime()
+        return runtime.settings if runtime else BridgeSettings.from_env()
+
+    def _read_body(self, *, allow_empty=False):
+        size = validated_content_length(self.headers, self._settings().max_request_bytes, allow_empty=allow_empty)
+        raw = self.rfile.read(size) if size else b""
+        if len(raw) != size:
+            raise SecurityError("incomplete_body")
+        server = getattr(self, "server", None)
+        if server is not None and hasattr(server, "mark_body_received"):
+            server.mark_body_received(self.request)
+        return raw
+
+    def _rate_ok(self):
+        server = getattr(self, "server", None)
+        limiter = getattr(server, "rate_limiter", None) or _REQUEST_RATE
+        peer = str(getattr(self, "client_address", ("unknown", 0))[0])
+        return limiter.allow(hashlib.sha256(peer.encode()).hexdigest())
+
     def do_GET(self):
-        parsed = urllib.parse.urlparse(self.path)
-        if parsed.path in {"/health", "/heartbeat"}:
+        path = urllib.parse.urlparse(self.path).path
+        if path in {"/health", "/heartbeat"}:
             self._write_json(200, {"status": "ok", "app_id": APP_ID, "version": APP_VERSION})
             return
-        self.send_response(404)
-        self.end_headers()
-        self.wfile.write(b"not found")
+        runtime = self._runtime()
+        if path in {"/ready", "/readiness"}:
+            self._write_json(200 if runtime else 503, {"ready": runtime is not None})
+            return
+        if path in {"/metrics", "/diagnostics"}:
+            if not verify_bearer(self.headers, os.environ.get("TALK_ADMIN_SECRET", "")):
+                self._write_json(401, {"error": "unauthorized"})
+            elif runtime:
+                self._write_json(200, {"queue": runtime.status(), "limits": runtime.settings.public_summary()})
+            else:
+                self._write_json(503, {"error": "not_ready"})
+            return
+        self._write_json(404, {"error": "not_found"})
 
     def do_PUT(self):
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path == "/enabled":
-            enabled = urllib.parse.parse_qs(parsed.query).get("enabled", [""])[0]
-            log(f"AppAPI enabled state changed: enabled={enabled!r}")
-            if enabled.lower() in {"1", "true", "yes", "on"}:
-                try:
-                    registration = register_appapi_talk_bot()
-                    self._write_json(200, {"error": "", "talk_bot_registered": True, "talk_bot_id": registration.get("id", "")})
-                except Exception as e:
-                    log(f"AppAPI Talk bot registration failed during /enabled: {e!r}")
-                    self._write_json(200, {"error": "", "talk_bot_registered": False, "talk_bot_error": str(e)})
-                return
-            if enabled.lower() in {"0", "false", "no", "off"}:
-                unregistered = unregister_appapi_talk_bot()
-                self._write_json(200, {"error": "", "talk_bot_unregistered": unregistered})
-                return
+        if parsed.path != "/enabled":
+            self._write_json(404, {"error": "not_found"}); return
+        if not authorize_lifecycle("PUT", parsed.path, self.headers, os.environ.get("APP_SECRET", ""), APP_ID):
+            self._write_json(401, {"error": "unauthorized"}); return
+        try:
+            self._read_body(allow_empty=True)
+        except SecurityError:
+            self._write_json(400, {"error": "invalid_request"}); return
+        enabled = urllib.parse.parse_qs(parsed.query).get("enabled", [""])[0].lower()
+        if enabled in {"1", "true", "yes", "on"}:
+            try:
+                registration = register_appapi_talk_bot()
+                self._write_json(200, {"error": "", "talk_bot_registered": True, "talk_bot_id": registration.get("id", "")})
+            except Exception:
+                log("appapi.registration_failed")
+                self._write_json(200, {"error": "", "talk_bot_registered": False, "talk_bot_error": "registration_failed"})
+        elif enabled in {"0", "false", "no", "off"}:
+            self._write_json(200, {"error": "", "talk_bot_unregistered": unregister_appapi_talk_bot()})
+        else:
             self._write_json(200, {"error": ""})
-            return
-        self.send_response(404)
-        self.end_headers()
 
     def do_POST(self):
-        parsed = urllib.parse.urlparse(self.path)
-        if parsed.path == "/init":
-            self._write_json(200, {})
-            return
-        if parsed.path == "/deliver":
-            raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-            if not verify_deliver(self.headers):
-                self.send_response(401)
-                self.end_headers()
-                return
+        path = urllib.parse.urlparse(self.path).path
+        if not self._rate_ok():
+            self._write_json(429, {"error": "rate_limited"}); return
+        if path == "/init":
+            if not authorize_lifecycle("POST", path, self.headers, os.environ.get("APP_SECRET", ""), APP_ID):
+                self._write_json(401, {"error": "unauthorized"}); return
             try:
-                payload = json.loads(raw.decode("utf-8"))
-            except Exception as e:
-                log(f"bad deliver json {e!r}")
-                self._write_json(400, {"ok": False, "error": "invalid json"})
-                return
-            token = str(payload.get("room_token") or payload.get("token") or "")
-            message = str(payload.get("message") or "")
-            actor = str(payload.get("actor") or "Proactive delivery")
-            try:
-                reply_to = int(payload.get("reply_to") or payload.get("replyTo") or 0)
-            except (TypeError, ValueError):
-                self._write_json(400, {"ok": False, "error": "invalid reply_to"})
-                return
-            try:
-                thread_id = int(payload.get("thread_id") or payload.get("threadId") or 0)
-            except (TypeError, ValueError):
-                self._write_json(400, {"ok": False, "error": "invalid thread_id"})
-                return
-            thread_title = str(payload.get("thread_title") or payload.get("threadTitle") or "")
-            reference_id = str(payload.get("reference_id") or payload.get("referenceId") or "")
-            silent_value = payload.get("silent", False)
-            silent = silent_value if isinstance(silent_value, bool) else str(silent_value).lower() in {"1", "true", "yes", "on"}
-            result = deliver(
-                token,
-                message,
-                actor=actor,
-                reply_to=reply_to,
-                thread_title=thread_title,
-                thread_id=thread_id,
-                silent=silent,
-                reference_id=reference_id,
-            )
-            self._write_json(200 if result.get("ok") else 502 if result.get("error") == "post failed" else 400, result)
-            return
-        if parsed.path != "/hook":
-            self.send_response(404)
-            self.end_headers()
-            return
-        raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-        if not verify(self.headers, raw):
-            log("invalid signature")
-            self.send_response(401)
-            self.end_headers()
-            return
+                self._read_body(allow_empty=True)
+            except SecurityError:
+                self._write_json(400, {"error": "invalid_request"}); return
+            self._write_json(200, {}); return
+        if path not in {"/hook", "/deliver"}:
+            self._write_json(404, {"error": "not_found"}); return
+        if path == "/deliver" and not verify_deliver(self.headers):
+            self._write_json(401, {"error": "unauthorized"}); return
         try:
-            payload = json.loads(raw.decode("utf-8"))
-        except Exception as e:
-            log(f"bad json {e!r}")
-            self.send_response(400)
-            self.end_headers()
-            return
-        ev = extract(payload)
-        if ev:
-            threading.Thread(target=handle, args=(ev,), daemon=True).start()
-        self.send_response(202)
-        self.end_headers()
-        self.wfile.write(b"accepted")
-
+            raw = self._read_body()
+        except SecurityError as error:
+            status = 413 if "limit" in str(error) else 400
+            self._write_json(status, {"error": "invalid_request"}); return
+        if path == "/hook" and not verify(self.headers, raw):
+            self._write_json(401, {"error": "unauthorized"}); return
+        try:
+            payload = parse_json_body(raw, max_bytes=self._settings().max_request_bytes)
+        except SecurityError:
+            self._write_json(400, {"ok": False, "error": "invalid json"}); return
+        runtime = self._runtime()
+        if runtime is None:
+            self._write_json(503, {"error": "not_ready"}); return
+        try:
+            if path == "/deliver":
+                token = payload.get("room_token") or payload.get("token") or ""
+                message = payload.get("message") or ""
+                actor = payload.get("actor") or "Proactive delivery"
+                reply_to = int(payload.get("reply_to") or payload.get("replyTo") or 0)
+                thread_id = int(payload.get("thread_id") or payload.get("threadId") or 0)
+                if reply_to < 0 or thread_id < 0:
+                    raise ValueError("invalid_reference")
+                silent = payload.get("silent", False)
+                if not isinstance(silent, bool):
+                    silent = str(silent).lower() in {"1", "true", "yes", "on"}
+                result = runtime.deliver(
+                    token, message, actor=actor, reply_to=reply_to,
+                    thread_title=str(payload.get("thread_title") or payload.get("threadTitle") or ""),
+                    thread_id=thread_id, silent=silent,
+                    reference_id=str(payload.get("reference_id") or payload.get("referenceId") or ""),
+                    delivery_id=str(payload.get("delivery_id") or self.headers.get("Idempotency-Key", "")),
+                )
+                status = 200 if result.get("ok") else 409 if result.get("status") in {"pending", "ambiguous"} else 502 if result.get("error") in {"post failed", "delivery uncertain"} else 400
+                self._write_json(status, result); return
+            event = extract(payload, enrich_media=False)
+            if event is None:
+                self._write_json(202, {"accepted": True, "ignored": True}); return
+            result = runtime.accept(event, raw, source_payload=payload)
+            self._write_json(202, result)
+        except PermissionError:
+            self._write_json(403, {"error": "not_authorized"})
+        except QueueFull:
+            self._write_json(503, {"error": "queue_full"})
+        except StateConflict:
+            self._write_json(409, {"error": "event_conflict"})
+        except (SecurityError, ValueError, TypeError):
+            self._write_json(400, {"error": "invalid_request"})
+        except Exception:
+            log("request.internal_error")
+            self._write_json(500, {"error": "internal_error"})
 
 def main() -> None:
-    log(f"starting {APP_NAME} on {BIND}:{PORT}")
-    ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()
-
+    import sys
+    settings = BridgeSettings.from_env()
+    runtime = BridgeRuntime(sys.modules[__name__])
+    server = BoundedHTTPServer((BIND, PORT), Handler, max_connections=settings.max_http_connections,
+                               read_timeout=settings.socket_timeout_seconds)
+    server.runtime = runtime
+    server.rate_limiter = RateLimiter(capacity=settings.rate_limit_per_minute,
+                                     refill_per_second=settings.rate_limit_per_minute / 60)
+    stop = threading.Event()
+    def stopping(signum, frame):
+        stop.set()
+    for number in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, stopping)
+    serving = threading.Thread(target=server.serve_forever, name="bridge-http", daemon=False)
+    serving.start()
+    log("bridge.started")
+    try:
+        stop.wait()
+    finally:
+        server.shutdown()
+        closed = runtime.close(timeout=20)
+        server.server_close()
+        serving.join(timeout=2)
+        if not closed:
+            log("bridge.shutdown_incomplete")
+            raise RuntimeError("worker_shutdown_unconfirmed")
 
 if __name__ == "__main__":
     main()

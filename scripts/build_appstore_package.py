@@ -60,7 +60,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as td:
         stage = Path(td) / APP_ID
         stage.mkdir()
-        for name in ["appinfo", "README.md", "CHANGELOG.md", "LICENSE", "EXAPP_SUBMISSION.md", "docs"]:
+        for name in ["appinfo", "README.md", "CHANGELOG.md", "LICENSE", "SECURITY.md", "CONTRIBUTING.md", "EXAPP_SUBMISSION.md", "docs"]:
             copy_if_exists(ROOT / name, stage / name)
         if args.allow_unsigned:
             (stage / "appinfo/signature.json").unlink(missing_ok=True)

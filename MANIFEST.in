@@ -1,0 +1,13 @@
+include README.md CHANGELOG.md LICENSE SECURITY.md CONTRIBUTING.md EXAPP_SUBMISSION.md .env.example Dockerfile
+recursive-include docs *.md *.svg *.png
+recursive-include systemd *.service
+recursive-include scripts *.py *.sh
+recursive-include appinfo *.xml *.svg *.png
+recursive-include hermes_plugins *.py *.yaml *.md
+recursive-include tests *.py
+recursive-exclude * __pycache__ *.py[cod]
+prune dist
+prune build
+prune reports
+prune backups
+exclude .env appinfo/signature.json
