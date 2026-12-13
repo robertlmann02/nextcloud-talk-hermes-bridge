@@ -6,6 +6,15 @@ and legitimate contributor credits. No affiliation with or endorsement by
 Nextcloud or Nous Research is implied. Participation follows our
 [Code of Conduct](CODE_OF_CONDUCT.md).
 
+## Documentation and presentation
+
+Follow the permanent [documentation and branding standards](docs/documentation-style-guide.md).
+Preserve the approved product introduction, MannIndustries branding, slogans, and
+user-focused tone. Update the relevant existing documentation when adding features;
+do not append repetitive engineering commentary to the README. Claims must identify
+the verified execution path and distinguish isolated tests from live acceptance.
+Run `python scripts/check_documentation.py` before submitting changes.
+
 ## Discuss a change
 
 Use [GitHub Issues](https://github.com/robertlmann02/nextcloud-talk-hermes-bridge/issues)

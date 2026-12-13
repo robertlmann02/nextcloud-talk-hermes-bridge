@@ -6,6 +6,14 @@ Nextcloud Talk Hermes Bridge is a self-hosted integration developed and maintain
 
 ## What is processed
 
+For room participants, this section and the data-flow summary explain what may
+leave Talk. The storage inventory and removal workflow are for deployment operators.
+Most inventory paths below describe the default CLI-backed bridge. The experimental
+native gateway adapter uses its own configuration map and Hermes-owned execution;
+operators must also inventory that gateway's stores. Do not assume both modes
+produce the same history, media caches, or query scratch files. See
+[native installation](native-installation.md) and [native feature status](native-feature-status.md).
+
 Authorized Talk events can contain message text, stable actor and room IDs, display names, message IDs, quoted parent/thread data, attachment metadata, and download references. Supported media paths can add image copies, audio transcripts, or extracted PDF text. Replies, approval prompts, job status, and scheduled reports are posted to Talk.
 
 The bridge builds a bounded prompt using the current task, identities, permitted context, optional memory, and configured file-search metadata. It invokes the selected Hermes profile, which may use models, tools, credentials, and native session history configured outside this package. Documents, quoted text, and model output are untrusted data, not permission grants.
@@ -27,7 +35,7 @@ Defaults refer to the bridge service's environment and home directory. Docker su
 | Store | Content and location | Retention behavior |
 | --- | --- | --- |
 | Bridge queue | `TALK_QUEUE_DB`, default `bridge.sqlite3` under the state directory. Jobs retain normalized events/source payloads, IDs, states, results/errors, and replay protection. Delivery ledger retains IDs, payload digests, state, and receipt metadata, not the full delivery descriptor. | No automatic pruning in the public runtime; retained until operator maintenance. |
-| AppAPI registration | `talk-bot-registration.json` in the state directory; bot ID, route, and generated signing secret. | Retained for operation; disable/unregister path clears registration state. Backups can retain it. |
+| AppAPI registration | `talk-bot-registration.json` in the state directory; bot ID, route, and generated signing secret. | Retained for operation. Successful remote unregistration or not-found triggers local removal; verify removal if filesystem errors occur. Failed remote unregistration retains state. Backups can retain it. |
 | Talk history | JSONL turns, scoped filenames, working-state JSON, locks/reset markers under `TALK_CONTEXT_DIR`, default `~/.local/share/nextcloud-talk-context/<app-name>`. | Archived turns are not bounded by prompt size. `TALK_CONTEXT_RETENTION_TURNS=0` retains history; a positive value trims on subsequent appends. Legacy history is preserved separately. |
 | Compatible SQLite memory | `TALK_MEMORY_DB_PATH`, else `$HERMES_HOME/local-memory/memory.sqlite3`, or `~/.hermes/local-memory/memory.sqlite3`. Messages and FTS indexes, peers/sessions, and compatible durable memories/cards/conclusions. | No automatic deletion horizon supplied by this integration. |
 | Metadata diagnostics | State `logs/bridge.jsonl`, or explicit `TALK_BRIDGE_LOG`. Static diagnostic events and approved metadata fields rather than raw conversation text. | Rotating files: default 5 MiB per file, 3 backups. Rotation is size-based, not a time guarantee. |

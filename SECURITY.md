@@ -30,8 +30,9 @@ are separate distribution states; verify the artifact you actually install.
 ## Project identity
 
 Maintained by MannIndustries, with Robert Mann's existing authorship and MIT
-copyright preserved. This independent integration is not an official Nextcloud
-or Nous Research product and is not endorsed by either organization.
+copyright preserved. This independent integration is not an official product of,
+or endorsed by, Nextcloud, Nous Research, Honcho, or Plastic Labs. References to
+upstream projects identify interoperability or attribution, not affiliation.
 
 ## Required controls
 
@@ -48,8 +49,10 @@ or Nous Research product and is not endorsed by either organization.
   and single use. Room membership alone cannot authorize a protected action;
   display names cannot authenticate an approval reply.
 - Explicit room/user grants, bounded request bodies/rates/workers/output/deadlines,
-  and separate profiles for untrusted identities. Prompt restrictions are not
-  enforcement or a filesystem sandbox. Operator policy cannot be widened by a model.
+  and separate profiles for distinct identities. Prompt restrictions are not
+  enforcement; profiles are not filesystem or credential sandboxes. Use separate
+  service identities for mutually untrusted privileged workloads. Operator policy
+  cannot be widened by a model.
 - Media downloads and SSH metadata search remain opt-in and rooted/bounded.
   Preserve origin, host-key, and path checks when diagnosing access failures.
 - Conversation diagnostics default off (`TALK_LOG_CONVERSATIONS=0`); this does

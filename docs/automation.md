@@ -4,6 +4,10 @@
 
 ## Proactive delivery
 
+This administrator guide covers the default bridge's HTTP delivery endpoint and
+the plugin's legacy cron-delivery mode. The experimental native adapter does not
+use this endpoint or its bearer secret; see [native installation](native-installation.md).
+
 `POST /deliver` posts a signed bot message without invoking Hermes. Configure `TALK_DELIVER_SECRET` separately from the Talk signing secret. Restrict the endpoint to trusted callers, use HTTPS across hosts, and keep credentials out of shell history, process listings, and logs.
 
 The following request uses a placeholder, not a working credential. Use a protected HTTP-client configuration or secret store for production authentication.

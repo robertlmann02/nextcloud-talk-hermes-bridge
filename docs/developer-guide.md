@@ -7,6 +7,10 @@ maintained by MannIndustries under the MIT license. This guide covers
 implementation details for contributors and custom integrations; operator setup
 is documented in [installation](installation.md) and [configuration](configuration.md).
 
+The implementation notes below describe the default CLI-backed path unless stated
+otherwise. For the experimental gateway-native path, start with
+[native installation](native-installation.md) and [native feature status](native-feature-status.md).
+
 ## Context implementation
 
 The context packet places task-priority instructions, assistant identity, and

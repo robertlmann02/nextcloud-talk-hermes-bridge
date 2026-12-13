@@ -1,18 +1,26 @@
-# Phase 1: Nextcloud AI Context Hook for Hermes Talk Bridge
+# Phase 1 design: Nextcloud AI context for Nextcloud Talk Hermes Bridge
+
+Historical developer proposal, retained for design context. The suggested settings,
+integration sketch, and eight-test baseline below are not current installation
+instructions or a current verification result. The implemented optional metadata
+search is documented in [media backends](docs/media-backends.md#candidate-file-search);
+see [privacy](docs/privacy.md) for its data flows and access limits.
 
 ## Goal
 
-Add an optional, safe context-retrieval hook to the existing Nextcloud Talk Hermes bridge so Hermes can receive relevant Nextcloud file/document context before answering, without changing the current webhook, persona, or service behavior by default.
+Add an optional, safe context-retrieval hook to the existing Nextcloud Talk Hermes Bridge so Hermes can receive relevant Nextcloud file/document context before answering, without changing the current webhook, persona, or service behavior by default.
 
 ## Why this is step 1
 
-The current bridge already works as:
+The bridge path assumed by this proposal was:
 
 ```text
 Nextcloud Talk webhook -> bridge.extract() -> build_context_packet() -> hermes chat -q -> post Talk reply
 ```
 
-The lowest-risk improvement is to extend the context packet, not replace the bridge. This keeps separate assistant identities and profiles isolated while adding Nextcloud AI/document awareness only when configured.
+The proposed approach extends the context packet rather than replacing the bridge,
+adding Nextcloud AI/document awareness only when configured. It does not itself
+isolate assistant profiles, OS credentials, or retrieved data between Talk users.
 
 ## Phase 1 scope
 
@@ -36,7 +44,7 @@ It returns either:
 
 ## Configuration
 
-All features default off for public/sanitized safety.
+The proposed retrieval hook defaults off and requires explicit operator configuration.
 
 Suggested env vars:
 
@@ -57,7 +65,8 @@ NEXTCLOUD_AI_USER
 NEXTCLOUD_AI_APP_PASSWORD
 ```
 
-Do not hardcode private URLs, room tokens, usernames, local IPs, or family/business data in the public repo.
+Use synthetic examples, not deployment URLs, room tokens, account names, network
+addresses, or personal or organizational records.
 
 ## First backend: deterministic Nextcloud file search
 
@@ -69,7 +78,10 @@ Before depending on Assistant/Context Chat apps, add a deterministic retrieval b
 4. Return filenames, paths, MIME types, and short metadata only.
 5. Do not download file contents in Phase 1 unless a later explicit flag enables it.
 
-This gives Hermes useful pointers without risking heavy AI installs or leaking full file contents.
+This supplies candidate pointers without downloading full file contents. Filenames,
+paths, links, and search queries can still disclose sensitive information. Retrieval
+must use an account and roots appropriate for everyone who can read the destination
+room; accepting `token` and `actor` arguments does not implement per-user ACLs.
 
 ## Later backends
 
@@ -108,7 +120,7 @@ Add tests that do not require a live Nextcloud server:
 5. Network/API failures are handled without adding document context.
 6. `ask()` includes the optional context when returned.
 
-Existing baseline before Phase 1:
+Recorded baseline before Phase 1 (historical, not re-run by this document):
 
 ```text
 python3 -m unittest discover -s tests -p 'test*.py' -v

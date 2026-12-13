@@ -2,6 +2,10 @@
 
 [Back to README](../README.md) · [Configuration](configuration.md) · [Privacy](privacy.md)
 
+This administrator reference describes media enrichment in the default CLI-backed
+bridge, not a native-gateway media acceptance claim. See
+[native feature status](native-feature-status.md) for that separate path.
+
 Attachment metadata does not guarantee readable content. Configure only the
 backends the intended users may access. Helpers generally return an unavailable
 result when tools, storage, downloads, or text cannot be used; they do not install
@@ -59,7 +63,7 @@ authentication and admission; custom integrations must preserve that boundary.
 - `NEXTCLOUD_DATA_ROOT`: existing local/mounted Nextcloud data root.
 - `TALK_NEXTCLOUD_CONTAINER`: existing Docker container name for metadata lookup;
   an empty value disables container lookup.
-- `TALK_NEXTCLOUD_USER`: existing fallback user; no private account default.
+- `TALK_NEXTCLOUD_USER`: explicitly configured fallback account; no account is assumed.
 - `TALK_DOCUMENT_CACHE_DIR`: default `$HOME/.cache/talk-documents`.
 - `TALK_PDFTOTEXT_BIN`: default `pdftotext`; optional Poppler executable.
 - `TALK_DOCUMENT_MAX_BYTES`: default 40 MiB; hard ceiling 100 MiB.
@@ -170,7 +174,7 @@ NEXTCLOUD_AI_CONTEXT_TIMEOUT=20
 NEXTCLOUD_AI_CONTEXT_INCLUDE_PATHS=1
 ```
 
-Roots are a JSON list of 1–16 explicit absolute POSIX paths; no private/home root
+Roots are a JSON list of 1–16 explicit absolute POSIX paths; no home or data root
 is assumed. The selected backend searches the extracted query as one literal
 case-insensitive filename substring. Roots and queries are shell-quoted, glob
 characters in queries are escaped, symlinks are not followed, and returned paths
@@ -187,9 +191,11 @@ Key auth is default and noninteractive. Host keys must already be trusted:
 TTY, agent forwarding, and configured port forwarding are disabled. To explicitly
 use an already-installed `sshpass` instead, set
 `NEXTCLOUD_AI_SSH_AUTH=password` and supply `NEXTCLOUD_AI_SSH_PASSWORD` using the
-service's secret environment mechanism. The password reaches only the child
-environment as `SSHPASS` with `sshpass -e`, never argv/logs; it is not copied into
-the child under the original config name. Missing `ssh`, `sshpass`, key/known-hosts,
+service's secret environment mechanism. The search subprocess receives the password
+as `SSHPASS` with `sshpass -e`, not in its argv or bridge-generated search logs;
+the original configuration name is removed from that child's environment. This
+does not make process environments confidential from the service identity or host
+administrators. Missing `ssh`, `sshpass`, key/known-hosts,
 or timeout support fails softly. No SSH client/server installation or configuration
 is attempted.
 

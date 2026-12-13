@@ -4,6 +4,10 @@
 
 ## Commands
 
+Room-user reference for the default CLI-backed bridge. Access and feature availability
+are controlled by the deployment operator. The experimental native adapter has
+different command and approval integration; see [native feature status](native-feature-status.md).
+
 Most bridge commands return deterministic information without invoking Hermes. They still require authenticated admission and can persist as Talk/context records.
 
 | Command | Behavior |
@@ -25,11 +29,15 @@ Client handling of slash-prefixed text varies. General helper commands accept co
 
 ## Protected-action approvals
 
-`TALK_APPROVAL_PROMPTS=1` relays supported native CLI protected-action prompts. The bridge omits YOLO while this broker is enabled. A pending decision binds the authorized actor, room, run/action, prompt digest, expiry, and single use. Only the initiating actor or an explicitly configured approval administrator may decide it; mere room membership is insufficient.
+The operator enables supported native CLI protected-action prompts with
+`TALK_APPROVAL_PROMPTS=1`. The bridge omits YOLO while this broker is enabled. A pending decision binds the authorized actor, room, run/action, prompt digest, expiry, and single use. Only the initiating actor or an explicitly configured approval administrator may decide it; mere room membership is insufficient.
 
 Use `/approve REQUEST_ID once` or `/deny REQUEST_ID`. Omitting the request ID works only when one authorized pending request is unambiguous. Secure mode permits once/deny by default. Session or permanent choices additionally require `TALK_ALLOW_PERSISTENT_APPROVALS=1` and the corresponding native choice. Follow the card; a reaction cannot grant a choice absent from its allowed decisions. Requests expire at `TALK_APPROVAL_TIMEOUT` (default 300 seconds); no decision denies.
 
-`TALK_APPROVAL_ADMIN_ACTORS` configures exact raw actor IDs; `TALK_APPROVAL_ADMINS` and policy administrators are also included by the runtime. Use authenticated stable identifiers, never display names. Administrator status does not bypass denial policy or room restrictions.
+For operators: `TALK_APPROVAL_ADMIN_ACTORS` configures exact raw actor IDs;
+`TALK_APPROVAL_ADMINS` and policy administrators are also included by the runtime.
+Use authenticated stable identifiers, never display names. Administrator status
+does not bypass denial policy or room restrictions.
 
 ### Reaction decisions
 

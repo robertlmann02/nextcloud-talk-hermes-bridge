@@ -2,6 +2,14 @@
 
 [Back to README](../README.md) · [Installation](installation.md) · [Configuration](configuration.md)
 
+Room users: check the current approval card or permitted `/job JOB_ID` status,
+then contact the deployment operator for service, access, or removal requests.
+Do not post room contents or credentials in a public support report.
+
+The checks below are for administrators of the default CLI-backed bridge. For
+the experimental native adapter, start with its [dependency diagnostic and configuration](native-installation.md)
+and [feature status](native-feature-status.md).
+
 Start with versions, the selected executable/profile, and sanitized HTTP/job state. Use private operator diagnostics; never attach environment files, conversation databases, media caches, or raw provider output to a public issue. See [support guidance](../CONTRIBUTING.md#discuss-a-change) and [security reporting](../SECURITY.md).
 
 ## Bridge will not start
@@ -63,4 +71,8 @@ Test direct authenticated `/deliver` separately from scheduling. Confirm the plu
 
 ## Safe diagnostic collection
 
-Record package/Python/Hermes/Nextcloud/Talk versions, sanitized request status, relevant settings names (not secrets), and job state. Keep private backups before maintenance. Unit and fixture tests should use disposable HOME/HERMES_HOME directories without live credentials. Never restart unrelated gateways or modify other profiles while diagnosing this bridge.
+Record package/Python/Hermes/Nextcloud/Talk versions, sanitized request status, relevant settings names (not secrets), and job state. Keep private backups before maintenance. Never restart unrelated gateways or modify other profiles while diagnosing this bridge.
+
+Contributors reproducing a defect should use disposable HOME/HERMES_HOME
+directories without live credentials for unit and fixture tests; see the
+[developer guide](developer-guide.md#security-and-release-verification).

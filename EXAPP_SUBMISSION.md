@@ -1,9 +1,12 @@
 # Nextcloud App Store packaging and publication
 
 Nextcloud Talk Hermes Bridge is an independent Nextcloud External App
-(ExApp) integration with Hermes Agent. It is not an official Nextcloud or Nous
-Research product and is not endorsed by either organization. The MIT license,
+(ExApp) integration with Hermes Agent. It is not an official product of, or
+endorsed by, Nextcloud, Nous Research, Honcho, or Plastic Labs. The MIT license,
 Robert Mann's copyright/authorship, and legitimate credits are preserved.
+
+This guide is for maintainers preparing distribution artifacts. For an existing
+installation, use [installation](docs/installation.md) or [upgrade guidance](docs/upgrade.md).
 
 ## Listing presentation
 
@@ -16,9 +19,9 @@ Robert Mann's copyright/authorship, and legitimate credits are preserved.
 **Short description:** Connect Nextcloud Talk with Hermes Agent for AI-powered
 conversations, persistent memory, multimedia processing, and automated workflows.
 
-The bridge receives signed Nextcloud Talk bot events, runs an
-administrator-configured Hermes profile through the query-file CLI transport, and posts signed
-bot replies. Optional local memory context and Hermes persistence support ongoing
+In the default bridge mode, the application receives signed Nextcloud Talk bot
+events, runs an administrator-configured Hermes profile through the query-file CLI
+transport, and posts signed bot replies. Optional local memory context and Hermes persistence support ongoing
 conversations. Image handling, voice transcription, PDF text extraction, and
 metadata-only file search depend on configured tools, permissions, and file
 access. The bundled native cron delivery plugin supports authenticated proactive
@@ -68,7 +71,10 @@ room history, local memory, or native Hermes sessions. See
 [operator policy](docs/operator-policy.md) and [security guidance](SECURITY.md).
 The SDK callback modules and top-level artifact helpers are not wired into the
 public CLI execution path; their presence does not establish native callback or
-artifact-delivery integration.
+artifact-delivery integration. The separately selected experimental native gateway
+adapter has different integration boundaries; see [native installation](docs/native-installation.md)
+and [native feature status](docs/native-feature-status.md). It is not enabled by
+the AppAPI metadata or the default container.
 
 ## Verification and release gates
 

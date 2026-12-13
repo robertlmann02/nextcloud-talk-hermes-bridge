@@ -2,6 +2,10 @@
 
 [Back to README](../README.md) · [Operator policy](operator-policy.md) · [Privacy](privacy.md)
 
+This administrator reference covers the default CLI-backed bridge. The experimental
+gateway-native adapter uses an operator-owned configuration map and has different
+requirements and defaults; see [native installation](native-installation.md).
+
 The bridge reads process environment variables at startup. It does not parse `.env` itself. Use a protected service environment file or export settings before running the CLI. Never overwrite an existing `.env` with an example during an upgrade. Quote whitespace and JSON if a file is also loaded by a shell.
 
 ## Connection and identity
@@ -12,14 +16,14 @@ The bridge reads process environment variables at startup. It does not parse `.e
 | `TALK_BRIDGE_BIND` | Set `127.0.0.1` for a host reverse proxy; runtime fallback is `APP_HOST` or `0.0.0.0`. Docker sets `0.0.0.0` internally. |
 | `TALK_BRIDGE_PORT` | `8788`, with `APP_PORT` fallback. |
 | `TALK_BOT_SECRET` | Manual Talk registration secret; generated AppAPI registration takes precedence. |
-| `TALK_DELIVER_SECRET` | Separate bearer secret for `/deliver`; unset disables authenticated delivery access. |
+| `TALK_DELIVER_SECRET` | Separate bearer secret for `/deliver`; legacy alias `HERMES_TALK_DELIVER_SECRET` is also accepted. With neither configured, delivery is rejected. |
 | `TALK_ADMIN_SECRET` | Separate bearer secret for `/metrics` and `/diagnostics`. |
 | `TALK_BOT_ROUTE` | AppAPI registration route, default `/hook`. The HTTP receiver currently accepts `/hook`; retain that route. |
 | `TALK_BOT_NAME` | Defaults to `ASSISTANT_NAME`. |
 | `ASSISTANT_NAME` | Bot persona name; an example is `HermesTalkAssistant`. |
 | `ASSISTANT_ROLE` | Prompt persona, not an access-control policy. |
 
-Use a distinct secret for every purpose. AppAPI additionally supplies deployment identity and `APP_SECRET`; it authenticates lifecycle mutations independently of Talk webhook signing.
+Use a distinct secret for every purpose. AppAPI additionally supplies deployment identity and `APP_SECRET`; it authenticates lifecycle mutations independently of Talk webhook signing. The legacy Talk-secret fallback also accepts `APP_SECRET` when no generated or explicit bot secret exists; configure `TALK_BOT_SECRET` for manual registration rather than relying on that credential reuse.
 
 ## Hermes execution
 

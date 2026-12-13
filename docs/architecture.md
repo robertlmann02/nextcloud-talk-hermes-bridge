@@ -4,6 +4,10 @@
 
 ## Request and delivery paths
 
+Developer overview of the default CLI-backed bridge. The experimental gateway-native
+adapter is a separate execution path, not an automatic replacement for this flow;
+see [native installation](native-installation.md) and [native feature status](native-feature-status.md).
+
 ```mermaid
 flowchart LR
     Talk[Nextcloud Talk] -->|Signed webhook| HTTP[Bounded HTTP server]

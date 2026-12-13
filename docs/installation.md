@@ -4,6 +4,10 @@
 
 ## Prepare the environment
 
+For administrators deploying the default CLI-backed bridge. The experimental
+gateway-native adapter is a separate opt-in path; use [native installation](native-installation.md)
+and review its feature limits before planning a migration.
+
 Use a dedicated Linux/POSIX service account and Python 3.11+. Install and configure Hermes separately, including its chosen model, accounts, profile, and tools. Confirm the executable supports the bridge's query-file/one-shot/quiet CLI invocation; a `hermes` executable on PATH alone does not establish compatibility.
 
 Before exposing a bot, prepare exact user and room grants, separate secrets, a TLS reverse proxy, and private persistent storage. Review [operator policy](operator-policy.md) and [privacy](privacy.md). Existing deployments should follow [upgrade and rollback](upgrade.md), not copy a new environment over current settings.
@@ -21,7 +25,7 @@ test -e .env || (umask 077; cp .env.example .env)
 
 Use `python -m pip install -e .` instead for development. A wheel includes the delivery plugin and manifest plus bridge migration resources; the cron installer does not require an editable checkout. No mandatory third-party Python runtime dependency is declared for the bridge. Hermes, media binaries, and build/development dependencies are separate.
 
-Edit `.env` with actual paths, credentials, and exact stable actor IDs and room tokens. The bridge reads its process environment, not `.env` directly. A systemd EnvironmentFile can load this template; before shell sourcing it, quote whitespace, shell metacharacters, and JSON. See the [README foreground launch](../README.md#quick-start).
+Edit `.env` with actual paths, credentials, and exact stable actor IDs and room tokens. The bridge reads its process environment, not `.env` directly. A systemd EnvironmentFile can load this template; before shell sourcing it, quote whitespace, shell metacharacters, and JSON. See the [README foreground launch](../README.md#getting-started).
 
 Set `TALK_BRIDGE_BIND=127.0.0.1` explicitly for a host-local reverse proxy. The runtime fallback without an explicit address is all interfaces. Expose only required routes through TLS; do not publish administrative diagnostics casually.
 
@@ -85,7 +89,7 @@ Container CI builds linux/amd64 and linux/arm64 without automatic publication. B
 
 The repository includes an External App (ExApp) descriptor with app ID `hermes_talk_bridge` and packaging tools. See [AppAPI packaging](../EXAPP_SUBMISSION.md) for descriptors, artifacts, and signing. Packaging support is not a claim of an App Store listing or published container image.
 
-For compatible AppAPI/Talk installations, enabling the ExApp calls `registerExAppTalkBot()` through AppAPI, saves the returned bot ID and secret under persistent state, and uses that secret for webhook verification and replies. The documented registration compatibility target is Talk/Spreed 24.0.5 or newer; verify the exact installed AppAPI/Talk routes before relying on provisioning. Disabling calls unregister and clears the saved registration. Manual bots can still use `TALK_BOT_SECRET`.
+For compatible AppAPI/Talk installations, enabling the ExApp calls `registerExAppTalkBot()` through AppAPI, saves the returned bot ID and secret under persistent state, and uses that secret for webhook verification and replies. The documented registration compatibility target is Talk/Spreed 24.0.5 or newer; verify the exact installed AppAPI/Talk routes before relying on provisioning. Disabling attempts unregistration and clears the saved registration only after success or a remote not-found response. Check `talk_bot_unregistered`; HTTP success alone does not prove removal. Manual bots can still use `TALK_BOT_SECRET`.
 
 Keep `TALK_BOT_ROUTE=/hook`: the registration route is configurable, but the current receiver dispatches the fixed `/hook` path. Persist generated registration state across restarts. Inspect the `talk_bot_registered` response field; lifecycle HTTP success alone does not prove registration succeeded.
 

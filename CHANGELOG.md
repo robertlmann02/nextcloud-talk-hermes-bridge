@@ -14,6 +14,7 @@ behavior at that version; later entries may change defaults or replace workflows
 
 ### Changed
 
+- Establish permanent MannIndustries writing and branding standards, reorganize the README around the user experience, and add automated documentation link, formatting, naming, and privacy checks. Clarify native-versus-standard feature evidence, optional memory integration, and voice/media acceptance boundaries without changing application behavior.
 - Standardize the product name as Nextcloud Talk Hermes Bridge, identify MannIndustries as developer and maintainer, and refine documentation, neutral examples, developer guidance, and private vulnerability reporting instructions while preserving legal credits and technical identifiers.
 - Expand package discovery metadata, project links, and classifiers for the tested Python versions. Keep secure defaults explicit in the container environment.
 - Package the sibling Hermes delivery plugin and bridge migration resources in source/wheels/containers. Make the container model backend explicit rather than install a floating unverified Hermes package.

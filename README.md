@@ -1,59 +1,100 @@
 # Nextcloud Talk Hermes Bridge
 
+**Your assistant. Your conversations. Your cloud.**
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.11–3.14](https://img.shields.io/badge/Python-3.11%E2%80%933.14-blue.svg)](.github/workflows/ci.yml)
 [![CI](https://github.com/robertlmann02/nextcloud-talk-hermes-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/robertlmann02/nextcloud-talk-hermes-bridge/actions/workflows/ci.yml)
 
-**A self-hosted AI integration for Nextcloud Talk. Developed and maintained by MannIndustries.**
+## Overview
 
-Connect a Talk bot to an operator-configured Hermes Agent installation. Ask questions, work with supported attachments, continue conversations, and receive scheduled reports in Talk while controlling permitted users, rooms, profiles, and tools.
+**Intelligent AI assistance within Nextcloud Talk.**
 
-This is an independent integration, not an official Nextcloud or Hermes product. Self-hosting controls bridge deployment and storage; it does **not** make external model or tool processing local. Read [privacy and data handling](docs/privacy.md) before inviting users.
+Nextcloud Talk Hermes Bridge brings the intelligence and flexibility of Hermes Agent directly into your Nextcloud environment.
 
-## Features
+Designed for individuals, teams, and self-hosting enthusiasts, the integration provides a convenient way to communicate with AI assistants, explore information, work with documents, automate everyday tasks, and maintain meaningful conversation context through Nextcloud Talk.
 
-- Signed webhook intake and signed Talk replies, with bot-loop suppression.
-- Optional processing-status reactions on the existing bridge path (`TALK_PROCESSING_REACTIONS=1`), without switching execution modes.
-- Explicit user/room admission and intersecting global, room, and user tool grants.
-- Durable queued work, bounded workers, per-room ordering, duplicate-event protection, and job inspection/cancellation requests.
-- Short-term conversation context and optional compatible SQLite memory, with room-scoped raw-message retrieval and user-level context keys.
-- Actor-bound protected-action approvals through text or supported reactions.
-- Conditional image access for Hermes vision, local audio transcription, and bounded PDF text extraction.
-- Authenticated proactive delivery for reports and alerts, plus a bundled native Hermes cron delivery plugin.
-- Long-task background notices and heartbeats, and AppAPI lifecycle endpoints.
-- Python standard-library bridge runtime without mandatory Python runtime dependencies. Hermes and optional media executables are separate requirements.
+By combining Hermes Agent with configurable tools, persistent memory, and connected workflows, the bridge helps transform everyday conversations into productive AI-assisted experiences.
 
-## How it works
+Whether you are managing personal projects, collaborating with a team, exploring new ideas, or automating recurring activities, Nextcloud Talk Hermes Bridge is designed to make intelligent assistance more accessible.
 
-```mermaid
-flowchart LR
-    Talk[Nextcloud Talk] -->|Signed webhook| Bridge[Bridge authentication and policy]
-    Bridge --> Queue[Durable queue and workers]
-    Queue <--> Context[Scoped history and optional SQLite memory]
-    Queue --> CLI[Configured Hermes CLI and profile]
-    CLI --> Providers[Configured models and tools]
-    CLI --> Reply[Signed Talk reply]
-    Reply --> Talk
-    Cron[Trusted scheduler or Hermes cron plugin] -->|Bearer-authenticated delivery| Delivery[Bridge delivery endpoint]
-    Delivery --> Talk
-```
+Developed and maintained by **MannIndustries**.
 
-The default bridge uses the Hermes CLI subprocess transport. An experimental, explicitly selected native gateway adapter is also available in this development tree; it does not replace legacy mode or certify complete Telegram parity. See [native feature status](docs/native-feature-status.md), [native installation gates](docs/native-installation.md), and the [source parity baseline](docs/telegram-parity-baseline.md). SDK/callback and artifact-publication primitives are not automatically enabled public capabilities. See [architecture](docs/architecture.md).
+**Connected. Personal. Flexible.**
 
-## System requirements
+## Why Nextcloud Talk Hermes Bridge?
 
-- Python 3.11 or newer; GitHub Actions tests Python 3.11–3.14.
-- Linux/POSIX for process control and filesystem locking.
-- Nextcloud with Talk bot webhook support and administrator access to register a bot.
-- A separately installed and configured Hermes CLI supporting `chat --query-file`, `--oneshot`, `--quiet`, `--source tool`, profiles, and selected toolsets.
-- An HTTPS reverse proxy allowing Nextcloud to reach `/hook`, and outbound connectivity to Nextcloud and configured providers.
-- Optional media dependencies and permitted file access: see [media backends](docs/media-backends.md).
+- **Work where you already communicate.** Ask questions and follow up in a Talk conversation.
+- **Choose your assistant setup.** Connect an operator-configured Hermes profile, model, and approved tools.
+- **Build continuity.** Combine recent conversation context with optional persistent memory.
+- **Keep deployment under your control.** Run the bridge on your own infrastructure and configure access for your users and rooms.
 
-Docker packages the bridge, not a ready-to-use Hermes model runtime. AppAPI provisioning requires compatible Nextcloud/Talk/AppAPI versions; see [installation](docs/installation.md).
+The project is an independent integration for Nextcloud Talk and Hermes Agent. See [Licensing and Acknowledgments](#licensing-and-acknowledgments) for attribution.
 
-## Quick start
+## Key Features
 
-Use a dedicated service account and a configured Hermes profile. For an existing deployment, follow [upgrade guidance](docs/upgrade.md) instead.
+| Capability | What users can expect |
+| --- | --- |
+| Conversations and follow-ups | Scoped recent Talk context and a configured Hermes assistant. |
+| Task processing | Reliable background task processing, per-room ordering, job inspection, and long-task progress notices. |
+| Access and approvals | Configurable user, room, profile, and tool permissions, with requester-authorized protected-action approvals. |
+| Intelligent memory | Optional compatible SQLite memory for relevant cross-session context. |
+| Documents and media | Optional image access, audio transcription, and PDF document processing with configurable resource limits. |
+| Scheduled notifications | Authenticated proactive text delivery and an optional Hermes cron delivery plugin. |
+| Native Hermes integration | An experimental adapter with tested direct text, conversation continuity, tool execution, and native command routing. |
+
+The standard CLI-backed bridge is the default. Optional features require the dependencies and permissions in [Configuration](#configuration). The [capability inventory](docs/native-feature-status.md) classifies available, optional, experimental, planned, and unsupported behavior and identifies the evidence behind each claim. Complete Telegram functional parity is not claimed.
+
+## Conversation Experience
+
+Send a natural-language request, then refine it with a follow-up: “Summarize these requirements,” followed by “Turn that into a short report.” Your administrator selects the assistant profile and model and grants the tools appropriate to the room. Longer requests can continue processing while the bridge posts progress notifications; job commands let you inspect their state.
+
+The experimental native integration connects Talk directly to the Hermes Gateway. Its isolated integration tests demonstrate consecutive turns in the same native session, authorized tool execution, and informational commands such as `/model` and `/status`. It uses the upstream command registry and authorization rather than implementing a second assistant command system. Profile or model changes, session switching, and destructive confirmations have separate acceptance requirements; consult [native feature status](docs/native-feature-status.md) before choosing this mode.
+
+Talk provides its own conversation experience. The [Telegram comparison](docs/telegram-parity-baseline.md) tracks functional overlap and remaining acceptance work without treating one client as a substitute for the other.
+
+## Intelligent Memory
+
+Intelligent memory helps assistants maintain continuity across conversations, recall relevant information, and provide more personalized assistance over time.
+
+The standard bridge supports recent Talk context and optional compatible local SQLite retrieval. Through a compatible provider such as [Mann Memory](https://github.com/robertlmann02/hermes-local-sqlite-memory), stored preferences, project information, evidence-linked conclusions, and user or assistant representation cards can inform later conversations. The bridge reads these records; generation, review, advanced reasoning, and automated consolidation depend on the separately configured provider and its verified capabilities.
+
+Raw-message retrieval defaults to the current room. Durable memories and representation cards may be shared within the configured namespace. Authorized cross-platform continuity requires deliberate identity linking, compatible storage, and appropriate access grants—not merely matching display names. The native Gateway's Mann Memory lifecycle has not yet been accepted by this repository's integration tests.
+
+Read [memory and context isolation](docs/context-isolation.md) and [privacy](docs/privacy.md) for retention, scope, provider transmission, and removal controls. Mann Memory is an independent project, not an official Honcho product.
+
+## Voice and Multimedia
+
+- **Voice messages and audio files:** accessible recordings can be transcribed with configured ffmpeg and whisper.cpp dependencies, allowing speech-based requests through the standard bridge.
+- **Images:** permitted image copies can be made available to Hermes vision tools.
+- **PDFs:** extract readable text with Poppler and configurable limits. Scanned pages require a separate OCR workflow.
+- **Documents and other attachments:** uploads provide metadata; content processing depends on file type, backend, permissions, and enabled tools.
+- **Generated artifacts:** reusable upload and delivery components exist for custom integrations; automatic file publication is not enabled in the standard CLI path.
+
+Voice-message transcription is distinct from continuous live voice. Spoken responses, native voice modes, incremental Talk response streaming, and ChatGPT-style real-time voice conversations are not verified connector experiences. Native mode currently handles text, not attachments. See [media setup](docs/media-backends.md) and [native multimedia status](docs/native-feature-status.md#capabilities-that-must-not-be-conflated) for precise requirements and development boundaries.
+
+## Tools and Automation
+
+With the appropriate tools and permissions, users can summarize documents, explore technical information, prepare reports, organize project information, generate content, review system status, or work with authorized connected services.
+
+The standard bridge passes an explicit permitted tool selection to Hermes. Protected actions use interactive approval workflows with authenticated user authorization; arbitrary affirmative text does not grant permission. The optional SDK callback components also support clarification contracts, but these are not automatically connected to the standard CLI or native Gateway interaction path.
+
+Trusted schedulers can send reports and alerts through authenticated delivery. The bundled Hermes cron plugin provides a separate optional delivery integration. Follow [automation setup](docs/automation.md) and verify an automatic scheduled run in the intended room. Reliable queued processing is distinct from detached native agent tasks, interruption, or automatic session resumption.
+
+## System Requirements
+
+- Python 3.11 or newer; CI covers Python 3.11–3.14.
+- Linux/POSIX process control and filesystem locking.
+- Nextcloud with Talk bot webhook support and administrator access for bot registration.
+- A separately configured Hermes installation with the selected model/provider and supported transport. The default path requires `chat --query-file`, `--oneshot`, `--quiet`, `--source tool`, profiles, and toolsets.
+- HTTPS routing to the webhook and outbound connectivity to Nextcloud and configured services.
+- Optional media executables, memory providers, and authorized file access as needed.
+
+Docker packages the bridge, not a preconfigured Hermes model runtime. See [installation](docs/installation.md) for AppAPI requirements and [native installation](docs/native-installation.md) for Gateway compatibility.
+
+## Getting Started
+
+Use a dedicated service account and configured Hermes profile. Existing deployments should follow [upgrade guidance](docs/upgrade.md).
 
 ```bash
 git clone https://github.com/robertlmann02/nextcloud-talk-hermes-bridge.git
@@ -64,29 +105,7 @@ python -m pip install .
 test -e .env || (umask 077; cp .env.example .env)
 ```
 
-Edit `.env` before starting. Replace example paths and secrets, and supply **exact stable actor IDs and room tokens**, not display names. Secure mode denies access when admission lists are empty. For a manual Talk bot, the minimum settings include:
-
-```dotenv
-NEXTCLOUD_URL=https://nextcloud.example.com
-TALK_BOT_SECRET=replace-with-your-bot-registration-secret
-TALK_BRIDGE_BIND=127.0.0.1
-TALK_BRIDGE_PORT=8788
-TALK_POLICY_MODE=secure
-TALK_AUTHORIZED_USERS=example-user
-TALK_ALLOWED_ROOMS=example-room-token
-HERMES_BIN=/absolute/path/to/hermes
-HERMES_PROFILE=default
-HERMES_HOME_DIR=/home/example-user
-HERMES_TOOLSETS=web,vision
-HERMES_YOLO=0
-HERMES_ACCEPT_HOOKS=0
-TALK_APPROVAL_PROMPTS=1
-TALK_LOG_CONVERSATIONS=0
-```
-
-Review additional paths in the example file. The supplied template supports shell loading and systemd environment files. Preserve quotes around values containing spaces or JSON, and quote shell metacharacters when editing. The bridge does not load `.env` automatically.
-
-For a foreground run, load the edited environment before starting the bridge:
+Edit `.env` using [.env.example](.env.example). Supply your Nextcloud URL, bot secret, exact authorized actor IDs and room tokens, Hermes executable/profile, and private storage paths. Keep the example loopback binding, secure policy, restricted tools, and approval defaults. The bridge does not load `.env` automatically.
 
 ```bash
 set -a
@@ -95,104 +114,93 @@ set +a
 nextcloud-talk-hermes-bridge
 ```
 
-From another terminal:
+In another terminal, check `/health` and `/ready` on the configured listener; the example uses `http://127.0.0.1:8788`. Register the bot with your HTTPS `/hook` URL and matching secret, add it to an allowed room, and send a message as an authorized user. Confirm a real assistant reply: endpoint health alone does not test model credentials or Talk delivery.
 
-```bash
-curl --fail http://127.0.0.1:8788/health
-curl --fail http://127.0.0.1:8788/ready
-```
-
-Health returns JSON with `status: "ok"`; readiness reports whether the bridge runtime exists. Neither checks model credentials or proves Talk delivery. Register the bot with webhook URL `https://bridge.example.com/hook`, set the same secret in Talk and the bridge, add the bot to the permitted room, and send a message from an authorized user. Confirm the signed reply before opening access more widely.
-
-## Deployment
-
-Choose a [source/systemd or Docker/AppAPI deployment](docs/installation.md). The systemd template assumes `~/nextcloud-talk-hermes-bridge` and its `.venv`; inspect paths before installing it. Keep the host listener on loopback behind HTTPS. Set the bind address explicitly: without the example environment, the runtime can listen on all interfaces.
-
-AppAPI can register a bot through authenticated `/enabled` and persist its generated secret. Manual installations use `TALK_BOT_SECRET`. An AppAPI package, container build, and App Store listing are different things; packaging is not evidence of publication.
+The [installation guide](docs/installation.md) covers source, systemd, Docker, AppAPI, and the complete connection checklist. Preserve quotes in environment values containing spaces, JSON, or shell metacharacters.
 
 ## Configuration
 
-Start with [.env.example](.env.example), then use [configuration](docs/configuration.md) for settings and resource limits and [operator policy](docs/operator-policy.md) for authorization.
+Start with [.env.example](.env.example), then review:
 
-Keep `HERMES_TOOLSETS=web,vision`, `HERMES_YOLO=0`, and `HERMES_ACCEPT_HOOKS=0` unless explicitly reviewed. `HERMES_SKILLS` preloads installed skills. Granting the `skills` toolset can permit durable skill edits; `TALK_BRIDGE_SKILL_STATUS=1` asks Hermes to report them but is not an audit or permission boundary.
+- [Settings and resource limits](docs/configuration.md).
+- [User, room, profile, and tool permissions](docs/operator-policy.md).
+- [Media dependencies and file access](docs/media-backends.md).
+- [Memory scope and isolation](docs/context-isolation.md).
+- [Scheduling and proactive delivery](docs/automation.md).
+- [Experimental native Gateway setup](docs/native-installation.md).
 
-## Usage and commands
+The default examples use `web,vision` tools with YOLO and hook acceptance off. Adding tools or skills changes the assistant's capabilities and access; review grants before enabling them. A profile is configuration isolation, not an operating-system sandbox.
 
-Send a task such as “Summarize these requirements” or follow up with “Make it shorter.” Uploads supply metadata; content access depends on configured backends. Answers and approval prompts are visible to participants who can read the room.
+## Commands
+
+These commands describe the **standard CLI-backed bridge**. Native mode uses the separately documented [upstream command admission](docs/native-feature-status.md#commands-sessions-models-and-profiles).
 
 | Command | Purpose |
 | --- | --- |
-| `/help`, `/features` | Command and capability help. |
-| `/status`, `/report`, `/version` | Configuration/status summary and version. |
-| `/memory`, `/tools` | Configuration summaries, not functional provider tests. |
-| `/reset`, `/new` | Reset scoped short-term Talk context, not durable memory or native sessions. |
+| `/help`, `/features` | Show command and capability help. |
+| `/status`, `/report`, `/version` | Show bridge configuration/status and version. |
+| `/memory`, `/tools` | Show configuration summaries. |
+| `/reset`, `/new` | Reset scoped short-term Talk context; durable memory and native sessions are separate. |
+| `/jobs`, `/job JOB_ID` | Inspect permitted jobs in the room. |
+| `/cancel JOB_ID` | Request cancellation and inspect the resulting state before retrying. |
 | `/queue` | Explain long-task timeout settings. |
-| `/jobs`, `/job JOB_ID` | Inspect permitted jobs in this room. |
-| `/cancel JOB_ID` | Request cancellation; inspect job state before retrying uncertain work. |
-| `/voice`, `/files`, `/send` | Media and delivery help; no mode switch or message sending. |
-| `/approve REQUEST_ID once`, `/deny REQUEST_ID` | Answer a protected-action prompt as its requester or authorized administrator. |
-| `/stop` | Deny a pending approval, not a general process-stop command. |
+| `/voice`, `/files`, `/send` | Show media/delivery guidance; these do not switch voice mode or send files. |
+| `/approve REQUEST_ID once`, `/deny REQUEST_ID` | Answer a protected-action prompt with the required authorization. |
+| `/stop` | Deny a pending approval; not a general process-stop command. |
 
-Some Talk clients intercept leading slashes. General help/status commands also support `!status` or `bridge status`. Job controls require the exact slash forms above. Follow the approval card's explicit command instead of relying on a plain “yes.” See [events and approvals](docs/talk-events.md).
+Some clients intercept leading slashes. General help/status commands also accept forms such as `!status` or `bridge status`; job controls require their documented slash forms. Follow approval prompts exactly. See [commands, events, and approvals](docs/talk-events.md).
 
-## Memory and conversation context
+## Security and Privacy
 
-Recent Talk turns are stored separately from native Hermes history. Optional local SQLite memory indexes messages and reads compatible durable memories and representation cards. Raw retrieval defaults to the current room; user isolation further scopes bridge context. Topic heuristics reduce unrelated prior context but are not a privacy boundary or deletion operation.
+Configure separate webhook, delivery, and administrator secrets; restrict users, rooms, tools, host permissions, and provider accounts. Keep listeners behind HTTPS and set their binding explicitly. Secure policy denies access when admission lists are empty.
 
-Retrieved local context can be sent to the configured model. See [context isolation](docs/context-isolation.md) and [privacy](docs/privacy.md) for retention and removal limits.
+Self-hosting controls deployment and bridge storage, not the location of external model or tool processing. Conversation context, retrieved memory, and permitted documents may be sent to configured providers. Messages and approval prompts are visible to room participants. Namespaces, prompts, and profiles do not isolate mutually untrusted privileged users at the OS level.
 
-## Media and documents
+See [security and private vulnerability reporting](SECURITY.md), [privacy and retention](docs/privacy.md), and [operator policy](docs/operator-policy.md) for the full boundaries. Share only sanitized diagnostics.
 
-- **Images:** resolve readable copies for configured Hermes vision tools.
-- **Audio:** transcribe accessible files using ffmpeg and whisper.cpp; no bundled model is assumed.
-- **PDFs:** bounded `pdftotext` extraction; scanned documents need separate OCR.
-- **Downloads and search:** exact-origin downloads and SSH metadata search are opt-in. Search results do not prove contents were read.
+## Architecture
 
-See [media backends](docs/media-backends.md) for dependencies, limits, storage, and access controls. Automatic publication of generated artifacts is not configured by the standard CLI.
+The standard path authenticates incoming Talk events, applies policy, queues work, builds scoped context, invokes the configured Hermes CLI, and delivers signed replies. The optional native adapter routes authorized text to the Hermes Gateway instead. Processing-status reactions are independently configurable on both paths.
 
-## Automation and cron
+```mermaid
+flowchart LR
+    Talk[Nextcloud Talk] --> Access[Authentication and access policy]
+    Access --> Queue[Queue and task tracking]
+    Queue --> CLI[Standard Hermes CLI integration]
+    Queue --> Native[Optional native Gateway adapter]
+    CLI --> Reply[Signed Talk replies]
+    Native --> Reply
+    Reply --> Talk
+    Scheduler[Configured scheduler] --> Delivery[Authenticated proactive delivery]
+    Delivery --> Talk
+```
 
-Trusted schedulers can post through bearer-authenticated `POST /deliver`. The bundled `nextcloud_talk` Hermes cron plugin needs installation, explicit admission where supported, gateway configuration, and an approved restart. Installing the bridge alone does not enable it.
-
-See [automation](docs/automation.md) for delivery fields and setup. Verify an automatic due-time run and receipt in the intended room; health or plugin listing alone is insufficient.
-
-## Security and privacy
-
-Use separate webhook, delivery, and administrative secrets. Restrict users, rooms, tools, host permissions, provider accounts, and network access. Prompt instructions, namespaces, and distinct profiles are not OS sandboxes. Mutually untrusted privileged assistants need separate service identities and credentials.
-
-- [Security and vulnerability reporting](SECURITY.md)
-- [Privacy and data handling](docs/privacy.md)
-- [Operator policy and logging](docs/operator-policy.md)
-
-## Troubleshooting
-
-See [troubleshooting](docs/troubleshooting.md). Common causes include empty admission lists, mismatched secrets, unsupported Hermes CLI options, inaccessible media, or missing cron admission. Do not disable authentication or broaden tools as a diagnostic shortcut. Interrupted or ambiguous jobs need review before retrying.
+See [architecture](docs/architecture.md) for execution, storage, receipts, and callback boundaries. SDK and artifact components are separate integration surfaces, not automatic additions to either path.
 
 ## Documentation
 
-- [Installation and deployment](docs/installation.md)
-- [Configuration](docs/configuration.md)
-- [Commands, events, and approvals](docs/talk-events.md)
-- [Media backends](docs/media-backends.md)
-- [Automation and cron](docs/automation.md)
-- [Context isolation](docs/context-isolation.md)
-- [Privacy](docs/privacy.md)
-- [Operator policy](docs/operator-policy.md)
-- [Architecture](docs/architecture.md)
-- [Developer guide](docs/developer-guide.md)
-- [Upgrade, backup, and rollback](docs/upgrade.md)
-- [Troubleshooting](docs/troubleshooting.md)
-- [AppAPI packaging](EXAPP_SUBMISSION.md)
-- [Change history](CHANGELOG.md)
+| Audience | Guides |
+| --- | --- |
+| Users | [Conversation experience](#conversation-experience), [commands](#commands), [voice and multimedia](#voice-and-multimedia). |
+| Administrators | [Installation](docs/installation.md), [configuration](docs/configuration.md), [permissions](docs/operator-policy.md), [memory](docs/context-isolation.md), [media](docs/media-backends.md), [automation](docs/automation.md), [privacy](docs/privacy.md), [upgrades](docs/upgrade.md), [troubleshooting](docs/troubleshooting.md). |
+| Developers | [Developer guide](docs/developer-guide.md), [architecture](docs/architecture.md), [native installation](docs/native-installation.md), [capability evidence](docs/native-feature-status.md), [Telegram comparison](docs/telegram-parity-baseline.md), [events](docs/talk-events.md), [AppAPI packaging](EXAPP_SUBMISSION.md), [documentation style guide](docs/documentation-style-guide.md). |
 
-## Contributing and support
+See [CHANGELOG.md](CHANGELOG.md) for versioned changes.
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) and follow the [Code of Conduct](CODE_OF_CONDUCT.md). Use [GitHub Issues](https://github.com/robertlmann02/nextcloud-talk-hermes-bridge/issues) and the [contribution and support guidance](CONTRIBUTING.md#discuss-a-change) for reproducible bugs and questions. Include versions and sanitized diagnostics, never conversations, credentials, or private host details. Report vulnerabilities through [SECURITY.md](SECURITY.md), not a public issue.
+## Roadmap
 
-## License
+Future work focuses on live-provider and Talk-client acceptance for native mode, safe native interactive controls, richer media and artifact delivery, streaming presentation, background completion, and verified memory lifecycle integration. Continuous live voice remains a separate research and development direction, not an available conversation mode. Priorities and scope may evolve; see the [capability inventory](docs/native-feature-status.md) for current evidence.
 
-Licensed under the [MIT License](LICENSE). Preserve copyright and license notices when redistributing.
+## Community and Contributions
 
-## Acknowledgments
+Questions, reproducible bug reports, and thoughtful proposals are welcome through [GitHub Issues](https://github.com/robertlmann02/nextcloud-talk-hermes-bridge/issues). Read [CONTRIBUTING.md](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md), and the [documentation standards](docs/documentation-style-guide.md). Report vulnerabilities privately through [SECURITY.md](SECURITY.md).
 
-Developed and maintained by **MannIndustries**, with thanks to the Nextcloud, Nextcloud Talk, and Hermes Agent communities. These are independent upstream projects; their names identify interoperability, not endorsement or affiliation.
+## Support Development
+
+You can support the project by sharing feedback, improving documentation, testing supported configurations, contributing fixes, or using the repository's [sponsorship options](.github/FUNDING.yml). Contributions of every size help make the integration more useful and accessible.
+
+## Licensing and Acknowledgments
+
+Nextcloud Talk Hermes Bridge is developed and maintained by **MannIndustries** and licensed under the [MIT License](LICENSE). Preserve Robert Mann's copyright, legitimate author and contributor attribution, and applicable upstream license notices.
+
+Thanks to the Nextcloud, Nextcloud Talk, Hermes Agent, and compatible memory-provider communities. This project is independent and is not officially affiliated with or endorsed by Nextcloud, Nous Research, Honcho, Plastic Labs, or other upstream organizations. Their names identify interoperability and attribution, not sponsorship or endorsement.

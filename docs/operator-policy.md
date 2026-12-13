@@ -2,8 +2,11 @@
 
 [Back to README](../README.md) · [Configuration](configuration.md) · [Privacy](privacy.md)
 
-Use isolated staging to verify admission, denial and the selected Hermes
-invocation together before exposing a bot.
+Administrator policy reference for the default CLI-backed bridge. Use isolated
+staging to verify admission, denial and the selected Hermes invocation together
+before exposing a bot. The experimental native adapter also requires secure
+policy, but has a separate configuration map and a single receiving profile;
+see [native installation](native-installation.md).
 
 ## Admission and least privilege
 
