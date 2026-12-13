@@ -11,7 +11,7 @@ import unittest
 import urllib.parse
 from unittest import mock
 
-from test_bridge_extract import base_payload, load_bridge
+from tests.test_bridge_extract import base_payload, load_bridge
 
 
 class InboundEventsTests(unittest.TestCase):

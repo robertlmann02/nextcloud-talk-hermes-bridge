@@ -176,7 +176,7 @@ class BridgeRuntime:
             raise RuntimeError("queue_not_initialized")
         return self._queue
 
-    def accept(self, event: dict, raw: bytes, *, source_payload=None) -> dict:
+    def accept(self, event: dict, raw: bytes, *, source_payload=None, strict_payload=False) -> dict:
         room, actor = validate_event(event)
         decision = self.policy.evaluate(event)
         if not decision.allowed:
@@ -213,6 +213,7 @@ class BridgeRuntime:
         receipt = self.queue.enqueue(
             {"event": normalized, "source_payload": source_payload}, key, room, actor,
             idempotent=False, max_attempts=1,
+            **({'strict_payload': True} if strict_payload else {}),
         )
         if receipt is None:
             raise ExecutionUncertain("queue_receipt_missing")
@@ -253,10 +254,30 @@ class BridgeRuntime:
                 raise SecurityError("event_identity_changed")
             event = enriched
         token = _CURRENT.set(ExecutionContext(self, job["id"], decision, cancellation))
+        reaction = getattr(self.adapter, 'react', None)
+        progress_enabled = self.env.get('TALK_PROCESSING_REACTIONS', '0').lower() in {'1', 'true', 'yes', 'on'}
+        message_id = event.get('message_id')
+        progress_enabled = (progress_enabled and callable(reaction) and type(message_id) is int
+                            and message_id > 0 and event.get('event_kind', 'message') == 'message')
+        acknowledged = False
+        completed = False
         try:
+            if progress_enabled and not cancellation.is_set():
+                try:
+                    acknowledged = reaction(decision.room_id, message_id, '👀') is True
+                except Exception:  # noqa: BLE001 - decorative UI must not block task execution.
+                    pass
             self.adapter.handle(event)
+            completed = True
             return {"ok": True}
         finally:
+            if acknowledged:
+                try:
+                    reaction(decision.room_id, message_id, '👀', remove=True)
+                    if not cancellation.is_set():
+                        reaction(decision.room_id, message_id, '✅' if completed else '❌')
+                except Exception:  # noqa: BLE001 - never retry or replace a task result for reactions.
+                    pass
             self.approvals.cancel_run(job["id"])
             _CURRENT.reset(token)
 

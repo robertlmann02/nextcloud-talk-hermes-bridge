@@ -1121,7 +1121,7 @@ def post(
         return None
 
 
-def react(token: str, message_id: int, reaction: str) -> bool:
+def react(token: str, message_id: int, reaction: str, *, remove: bool = False) -> bool:
     """Add a bot reaction to an inbound Talk message.
 
     This is intentionally best-effort. A failed acknowledgement reaction should
@@ -1133,13 +1133,13 @@ def react(token: str, message_id: int, reaction: str) -> bool:
     if not secret:
         log("missing TALK_BOT_SECRET/APP_SECRET; cannot react to Talk message")
         return False
-    if not token or not message_id or message_id <= 0 or not reaction:
+    if not token or type(message_id) is not int or message_id <= 0 or not reaction or type(remove) is not bool:
         return False
     url = f"{NEXTCLOUD_URL}/ocs/v2.php/apps/spreed/api/v1/bot/{token}/reaction/{message_id}"
     rnd = secrets.token_hex(32)
     sig = hmac.new(secret.encode(), (rnd + reaction).encode(), hashlib.sha256).hexdigest()
     data = urllib.parse.urlencode({"reaction": reaction}).encode()
-    req = urllib.request.Request(url, data=data, method="POST")
+    req = urllib.request.Request(url, data=data, method="DELETE" if remove else "POST")
     req.add_header("OCS-APIRequest", "true")
     req.add_header("Content-Type", "application/x-www-form-urlencoded")
     req.add_header("X-Nextcloud-Talk-Bot-Random", rnd)
@@ -1481,6 +1481,11 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     import sys
+    mode = os.environ.get("NEXTCLOUD_TALK_MODE", "legacy")
+    if mode == "native":
+        raise RuntimeError("native_mode_requires_hermes_gateway_platform")
+    if mode != "legacy":
+        raise ValueError("invalid_nextcloud_mode")
     settings = BridgeSettings.from_env()
     runtime = BridgeRuntime(sys.modules[__name__])
     server = BoundedHTTPServer((BIND, PORT), Handler, max_connections=settings.max_http_connections,

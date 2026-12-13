@@ -7,6 +7,9 @@ behavior at that version; later entries may change defaults or replace workflows
 
 ### Added
 
+- Add an explicitly selected native Hermes gateway adapter, package-relative normal plugin discovery, persistent native text/session/tool integration, native command admission using upstream authorization, and installed-package dependency diagnostics. Keep the existing bridge mode as default; document which native capabilities have been exercised and which still require acceptance.
+- Add optional processing-status reactions to the existing bridge runtime, so operators can enable start/completion/failure indicators without replacing working media, memory, approvals or scheduling. Reaction failures never replace the handler result or replay work.
+- Add thread/silent metadata forwarding and optional bot-authenticated native processing reactions, signed lifecycle notification handling, conflict detection for changed native event content, and exact-reference no-repost receipt reconciliation.
 - Add Python 3.11–3.14 CI, syntax/regression/build checks, fatal lint, security/dependency/secret scans, least-privilege workflow permissions and build-only ARM64/x86-64 container CI; no automatic image publication.
 
 ### Changed

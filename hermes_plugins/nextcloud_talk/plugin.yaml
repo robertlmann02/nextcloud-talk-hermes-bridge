@@ -2,21 +2,33 @@ name: nextcloud_talk-platform
 label: Nextcloud Talk
 kind: platform
 version: 1.1.0
+manifest_version: 2
 description: >
-  Nextcloud Talk Hermes Bridge cron delivery target, maintained by MannIndustries.
-  Registers deliver=nextcloud_talk with a standalone HTTP sender.
+  Dual-mode Nextcloud Talk integration. Default legacy mode registers
+  deliver=nextcloud_talk using an existing bridge /deliver endpoint. Explicit
+  platforms.nextcloud_talk.extra.mode=native selects the in-process gateway
+  adapter and requires an operator-owned extra.native string map instead;
+  legacy delivery URL/secret are not required in native mode. See
+  docs/native-installation.md for dependency readiness and secure configuration.
 author: Nextcloud Talk Hermes Bridge contributors
-requires_env:
+# Hermes PM consumes this supported declaration during explicit admission.
+# Copying this directory alone does NOT install the sibling bridge package.
+# An older 1.1.0 wheel may lack native modules: run the separate readiness check.
+python_dependencies:
+  - nextcloud-talk-hermes-bridge==1.1.0
+# A flat requires_env list cannot express per-mode requirements. Validate the
+# selected mode in the adapter; do not block native mode on legacy credentials.
+requires_env: []
+optional_env:
   - name: NEXTCLOUD_TALK_DELIVER_URL
-    description: "Nextcloud Talk Hermes Bridge /deliver endpoint URL."
-    prompt: "Bridge /deliver URL"
+    description: "Required in legacy mode only: existing bridge /deliver endpoint URL. Not used in native mode."
+    prompt: "Legacy bridge /deliver URL (leave unset for native mode)"
     password: false
   - name: NEXTCLOUD_TALK_DELIVER_SECRET
-    description: "Bearer token accepted by the bridge /deliver endpoint. Keep this separate from Talk webhook secrets."
-    prompt: "Bridge delivery bearer secret"
+    description: "Required in legacy mode only: bridge delivery bearer secret, separate from Talk webhook secrets."
+    prompt: "Legacy delivery bearer secret (leave unset for native mode)"
     password: true
-optional_env:
   - name: NEXTCLOUD_TALK_HOME_ROOM
-    description: "Default Talk room token for cron delivery with deliver=nextcloud_talk."
-    prompt: "Default Talk room token"
+    description: "Optional default Talk room for legacy cron delivery with deliver=nextcloud_talk."
+    prompt: "Default legacy delivery room token"
     password: false

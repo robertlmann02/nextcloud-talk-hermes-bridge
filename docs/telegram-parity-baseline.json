@@ -1,0 +1,2424 @@
+{
+  "reference_version": "0.23.5",
+  "hermes_revision": "a428f5344f777ccafe389c79d5b09384abef1437",
+  "bridge_baseline_revision": "b016905a18ae631906f0d4472a8f671f7a0da012",
+  "evidence": "Source inspection only; not equivalent functional verification",
+  "matrix": [
+    {
+      "id": "registration",
+      "capability": "Native platform registration",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:6622-6641",
+        "hermes_cli/plugins_context.py:633-664"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:223-242"
+      ],
+      "finding": "Both register platform factories; Talk registration currently points to cron-only adapter, not native inbound.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "inbound",
+      "capability": "Human text into native runner",
+      "classification": "missing",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:5846-5860",
+        "gateway/platforms/base.py:3870-3909"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:173-195"
+      ],
+      "finding": "No Talk listener, MessageEvent construction or handle_message dispatch. Bridge /hook is a separate route to HermesClient.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "lifecycle",
+      "capability": "Connect/disconnect and health",
+      "classification": "different",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:2917-3013",
+        "plugins/platforms/telegram/adapter.py:3113-3176"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:190-195"
+      ],
+      "finding": "Public Talk marks connected without reaching Talk. Installed copy only toggles _running; running service does not prove transport health.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "installed-drift",
+      "capability": "Installed versus public Talk plugin",
+      "classification": "different",
+      "telegram_or_core_refs": [
+        "gateway/platforms/base.py:1799-1819"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:183-185"
+      ],
+      "finding": "Installed untracked copy is v1.0.0 and lacks public v1.1.0 explicit async/resume opt-outs; it inherits True despite no inbound listener. See installed-source-differences below.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "authn",
+      "capability": "Authenticated transport and webhook signature",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:2917-3013"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:1414-1469"
+      ],
+      "finding": "Talk bridge authenticates /hook and /deliver independently; native adapter has no inbound authentication implementation.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "authz",
+      "capability": "Sender allowlist and group policy",
+      "classification": "missing",
+      "telegram_or_core_refs": [
+        "gateway/run_inbound.py:151-253",
+        "gateway/platform_registry.py:86-87",
+        "gateway/platform_registry.py:118-121"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:223-242",
+        "nextcloud_talk_hermes_bridge/runtime.py:179-220"
+      ],
+      "finding": "Bridge has PermissionPolicy, but Talk registration declares no human allowlist keys. Do not use trusted_inbound to bypass native authorization.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "identity",
+      "capability": "Stable user/account/server identity",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "gateway/session.py:69-110",
+        "plugins/platforms/telegram/adapter.py:6396-6439"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:380-507",
+        "nextcloud_talk_hermes_bridge/events.py:67-95"
+      ],
+      "finding": "Bridge normalizes actors; native source mapping absent. Scope room and actor identifiers to Nextcloud instance; source scope_id alone is not incorporated for non-Slack session keys.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "profile",
+      "capability": "Per-profile routing and owner affinity",
+      "classification": "missing",
+      "telegram_or_core_refs": [
+        "gateway/run_adapters.py:1492-1532",
+        "gateway/run_adapters.py:1643-1746",
+        "gateway/session_ingress_context.py:132-236"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:994-1015"
+      ],
+      "finding": "Bridge launches selected profile; not native canonical source/provenance or transport-owner affinity.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "session",
+      "capability": "Durable conversation and follow-up history",
+      "classification": "different",
+      "telegram_or_core_refs": [
+        "gateway/run_turn.py:188-233",
+        "gateway/session.py:722-768"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:1268-1331",
+        "nextcloud_talk_hermes_bridge/sdk_entry.py:185-196"
+      ],
+      "finding": "Bridge stores room context and builds packets; SDK path explicitly uses empty conversation_history and isolated store. Neither is native Talk session continuity.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "isolation",
+      "capability": "Group versus per-user/thread session policy",
+      "classification": "different",
+      "telegram_or_core_refs": [
+        "gateway/session.py:722-768"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:1273-1281"
+      ],
+      "finding": "Native defaults isolate non-thread groups per user and share threads; bridge policy can namespace context, not identical native keys.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "reply",
+      "capability": "Reply quote/parent context",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:6428-6439",
+        "gateway/run_inbound.py:1682-1706"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:1308-1310",
+        "hermes_plugins/nextcloud_talk/adapter.py:197-214"
+      ],
+      "finding": "Bridge adds reply context; native plugin conflates reply_to with thread_id fallback. Preserve actual reply anchor separately from session thread.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "threads",
+      "capability": "Thread/session routing and forum topics",
+      "classification": "different",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:6396-6427",
+        "gateway/session.py:722-768"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/talk_client.py:155-186",
+        "hermes_plugins/nextcloud_talk/adapter.py:204-210"
+      ],
+      "finding": "Talk bridge supports outbound thread fields; plugin forwards one thread field; no native thread sessions. Telegram private topics are not ordinary reply anchors.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "new-reset",
+      "capability": "/new and /reset semantics",
+      "classification": "different",
+      "telegram_or_core_refs": [
+        "hermes_cli/commands.py:87-89",
+        "gateway/platforms/base.py:3865-3909"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:839-842"
+      ],
+      "finding": "Bridge clears short-term context files only; native creates/rotates session and fences active work.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "commands",
+      "capability": "Complete gateway slash command surface",
+      "classification": "missing",
+      "telegram_or_core_refs": [
+        "hermes_cli/commands.py:83-368",
+        "gateway/run_inbound.py:1392-1394"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:745-851"
+      ],
+      "finding": "Bridge implements its own small informational/control subset. See full source-derived command inventory; text that reaches a one-shot prompt is not native slash dispatch.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "stop",
+      "capability": "Interrupt /stop and settlement",
+      "classification": "different",
+      "telegram_or_core_refs": [
+        "gateway/slash_commands.py:431-498",
+        "gateway/platforms/base.py:3827-3868"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:770-781",
+        "nextcloud_talk_hermes_bridge/runtime.py:222-261"
+      ],
+      "finding": "Bridge /stop denies approvals; /cancel JOBID requests job cancellation. Neither establishes native run-generation interrupt/fence parity.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "busy",
+      "capability": "Concurrent followups queue/steer/redirect",
+      "classification": "missing",
+      "telegram_or_core_refs": [
+        "gateway/run_inbound.py:1291-1350",
+        "gateway/platforms/base.py:3933-4029"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/job_queue.py:105-171"
+      ],
+      "finding": "Bridge durable workers serialize jobs, not native running-turn busy policy or steering transfers.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "batching",
+      "capability": "Burst debounce/media-caption coalescing",
+      "classification": "different",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:5921-6042",
+        "plugins/platforms/telegram/telegram_batching.py:1-108"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/runtime.py:207-220"
+      ],
+      "finding": "Talk queues normalized messages independently; no native batching path. Preserve IDs if later adding batching.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "receipt",
+      "capability": "Native admission receipt and replay",
+      "classification": "missing",
+      "telegram_or_core_refs": [
+        "gateway/session_authority.py:551-665",
+        "gateway/session_ingress.py:45-121"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/runtime.py:207-220"
+      ],
+      "finding": "Bridge job receipt is not SessionAuthority admission receipt. Base handle_message is quick dispatch, not durable ACK.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "restart",
+      "capability": "Restart and unknown execution recovery",
+      "classification": "different",
+      "telegram_or_core_refs": [
+        "gateway/session_authority.py:690-730",
+        "gateway/run_runtime.py:617-691",
+        "persistence/authority/admissions.py:293-314"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/job_queue.py:279-299"
+      ],
+      "finding": "Bridge marks interrupted running jobs needs_review; native preserves queued inputs and fences stale started admissions unknown. No automatic uncertain tool rerun.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "final-ledger",
+      "capability": "Durable final reply obligation and retries",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "gateway/platforms/base_delivery_ledger.py:15-108",
+        "gateway/platforms/base.py:4150-4171"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/runtime.py:354-388",
+        "hermes_plugins/nextcloud_talk/adapter.py:165-170"
+      ],
+      "finding": "Bridge reserves delivery IDs, but plugin sends no stable delivery_id/reference_id and can substitute HTTP status for message ID. Native ledger itself is best-effort, not exactly-once platform receipt.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "text-send",
+      "capability": "Native text sends and remote receipts",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:3358-3489"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:112-170"
+      ],
+      "finding": "Talk text sender exists; malformed/empty JSON success fallback and status-as-ID need tightening before claiming exact room receipt.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "long-text",
+      "capability": "Long response splitting and overflow",
+      "classification": "different",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:3423-3489",
+        "plugins/platforms/telegram/adapter.py:3655-3712"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:131-134"
+      ],
+      "finding": "Talk sender truncates to 30000 chars rather than ordered native chunking with continuation IDs and partial retry.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "format",
+      "capability": "Markdown/rich/code/table output",
+      "classification": "different",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:1201-1458",
+        "plugins/platforms/telegram/adapter.py:5152-5154"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:134-148"
+      ],
+      "finding": "Telegram has rich/entity/Markdown/plain fallback; Talk plugin transports raw text, inherits identity formatting, no Talk-specific render negotiation.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "stream",
+      "capability": "Incremental text streaming and finalization",
+      "classification": "missing",
+      "telegram_or_core_refs": [
+        "gateway/run_turn_runner.py:291-418",
+        "gateway/stream_consumer_transport.py:26-200",
+        "plugins/platforms/telegram/adapter.py:3527-3731"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:173-220"
+      ],
+      "finding": "No Talk edit_message/send_draft/send_stream_frame override. Mark noneditable explicitly to avoid inherited editing assumptions and accidental interim spam.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "draft",
+      "capability": "Ephemeral draft transport",
+      "classification": "frontend-required",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:3721-3731",
+        "gateway/platforms/base.py:1934-1959"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:173-220"
+      ],
+      "finding": "Telegram drafts are DM/SDK-dependent. Talk draft UI requires separately supported frontend/API evidence; webhook bot alone supplies no native ephemeral preview.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "edit-delete",
+      "capability": "Edit/delete and ephemeral notice cleanup",
+      "classification": "missing",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:3527-3717",
+        "gateway/platforms/base.py:2617-2634"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:173-220"
+      ],
+      "finding": "Talk adapter inherits unsupported edit and False delete; no native cleanup capability.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "typing",
+      "capability": "Typing indicator and pause/resume",
+      "classification": "missing",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:5105-5136",
+        "gateway/platforms/base.py:1885-1897"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:216-217"
+      ],
+      "finding": "Public typing is explicit no-op; installed inherits base no-op. Do not equate background heartbeat posts with typing.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "status",
+      "capability": "Working-state/tool-progress and reasoning controls",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "gateway/platforms/base.py:1964-2007",
+        "gateway/run_turn_runner.py:529-617"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:1017-1023"
+      ],
+      "finding": "Bridge posts timeout heartbeats, not native tool events/reasoning display and stale-generation filtering.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "reactions",
+      "capability": "Received/progress reactions",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:6456-6507",
+        "plugins/platforms/telegram/adapter.py:2612-2641"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:1124-1158",
+        "nextcloud_talk_hermes_bridge/bridge.py:1246-1267"
+      ],
+      "finding": "Bridge supports received/reaction handling; no native runner processing hooks/event pipeline in Talk adapter.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "platform-events",
+      "capability": "Edit/reaction/participant normalized plugin events",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:2584-2674",
+        "gateway/run_adapters.py:1765-1802"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:339-377",
+        "nextcloud_talk_hermes_bridge/bridge.py:1246-1257"
+      ],
+      "finding": "Bridge receives some protocol events but does not emit them to native platform_event handler/hooks; nonmessage protocol events deliberately avoid model turns.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "exec-approval",
+      "capability": "Protected-action text approvals",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "gateway/run_turn_runner.py:798-915",
+        "gateway/slash_commands.py:1205-1274"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/runtime.py:263-308",
+        "nextcloud_talk_hermes_bridge/approvals.py:116-190"
+      ],
+      "finding": "Bridge has actor/run/card-bound controls, but not Talk BasePlatformAdapter/native pending-prompt route. Keep authorization and operator policy, no bypass for parity.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "buttons",
+      "capability": "Inline approval/deny buttons and native callbacks",
+      "classification": "frontend-required",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:3844-3901",
+        "plugins/platforms/telegram/adapter.py:4302-4523"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:783-798"
+      ],
+      "finding": "Talk bridge says no native inline keyboards. Plain typed commands are a viable M1 control surface; true native buttons need supported Talk client extension and actor binding.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "clarify",
+      "capability": "Clarification single/multiple questions and answer intercept",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "gateway/run_turn_runner.py:649-785",
+        "gateway/run_inbound.py:378-512"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/sdk_client.py:122-160",
+        "nextcloud_talk_hermes_bridge/callbacks.py:60-97"
+      ],
+      "finding": "SDK callback machinery exists, but default bridge ask wires approval_callback only, not clarify_callback. No native Talk clarify route.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "pickers",
+      "capability": "Model/choice/slash-confirm pickers",
+      "classification": "missing",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:3863-3955",
+        "plugins/platforms/telegram/adapter.py:3965-4216"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:173-220"
+      ],
+      "finding": "No Talk picker send/callback implementation; text equivalents possible through native commands after inbound integration.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "image-in",
+      "capability": "Inbound photos and model vision",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:6169-6222",
+        "gateway/run_inbound.py:1542-1576"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:380-507"
+      ],
+      "finding": "Bridge conditional image resolver enriches prompt; native Talk MessageEvent local media lists not implemented.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "doc-in",
+      "capability": "Inbound PDFs/text/documents",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:6091-6166",
+        "gateway/run_inbound.py:1647-1679"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/talk_document_resolve.py:1-103"
+      ],
+      "finding": "Bridge has document resolver; native capture/filename/MIME/text-inlined contract absent.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "media-security",
+      "capability": "Media bounds/cache/byte-preserving recovery",
+      "classification": "missing",
+      "telegram_or_core_refs": [
+        "gateway/session_envelope.py:99-115",
+        "gateway/session_envelope.py:196-231",
+        "gateway/session_ingress_media.py:324-395"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:173-220"
+      ],
+      "finding": "Native captures bounded local media with digests for replay. Nextcloud attachments need authenticated resolution before passing safe absolute paths.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "image-out",
+      "capability": "Outbound images and albums",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:4856-4917",
+        "plugins/platforms/telegram/adapter.py:4969-5026"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/artifacts.py:287-374",
+        "hermes_plugins/nextcloud_talk/adapter.py:131-132"
+      ],
+      "finding": "Bridge artifact publisher exists behind trusted grants; native plugin explicitly rejects media_files and lacks send_image_file override.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "file-out",
+      "capability": "Outbound documents/generated artifacts",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:4923-4933",
+        "gateway/platforms/base.py:3065-3070"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/artifacts.py:287-374",
+        "nextcloud_talk_hermes_bridge/runtime.py:309-352"
+      ],
+      "finding": "Bridge private DAV/share artifact path is separate from native adapter; default base emits friendly failure notice, not actual upload.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "video",
+      "capability": "Video, animations, stickers, video notes",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:4935-4967",
+        "plugins/platforms/telegram/adapter.py:5007-5026",
+        "plugins/platforms/telegram/adapter.py:6169-6222"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:380-507"
+      ],
+      "finding": "Generic Talk file metadata/resolution is not Telegram native video/sticker semantics; plugin lacks native binary send or intake.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "voice-in",
+      "capability": "Voice-note transcription",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "gateway/run_inbound_transcription.py:151-345",
+        "plugins/platforms/telegram/adapter.py:6169-6222"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/talk_voice_transcribe.py:1-259",
+        "nextcloud_talk_hermes_bridge/bridge.py:795-798"
+      ],
+      "finding": "Bridge conditionally transcribes uploaded audio; native Talk VOICE/AUDIO event route absent. No providers exercised.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "voice-out",
+      "capability": "Whole-file TTS voice replies",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "gateway/platforms/base.py:2934-2940",
+        "gateway/platforms/base.py:3013-3015",
+        "plugins/platforms/telegram/adapter.py:4761-4854"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/artifacts.py:287-374"
+      ],
+      "finding": "Possible bridge file artifacts are not native voice bubble/play_tts; Talk plugin inherits failure-notice send_voice.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "voice-command",
+      "capability": "/voice mode on/off/tts persistence",
+      "classification": "different",
+      "telegram_or_core_refs": [
+        "gateway/slash_commands.py:691-744",
+        "gateway/platforms/base.py:1885-1893"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:795-798"
+      ],
+      "finding": "Talk /voice is explanatory help, not native mode toggle.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "streaming-audio",
+      "capability": "PCM streaming TTS on Telegram comparator",
+      "classification": "unsupported",
+      "telegram_or_core_refs": [
+        "gateway/platforms/base.py:3017-3044",
+        "plugins/platforms/telegram/adapter.py:4797-4854"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:173-220"
+      ],
+      "finding": "Neither inspected chat adapter implements streaming PCM contract; Telegram comparator is whole-file voice. This is not a missing verified Telegram capability.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "live-call",
+      "capability": "Live duplex voice/barge-in/call participation",
+      "classification": "frontend-required",
+      "telegram_or_core_refs": [
+        "gateway/platforms/base.py:3017-3044"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:173-220"
+      ],
+      "finding": "No live-call/media frontend in these chat adapters. Separate authenticated frontend/WebRTC/direct-audio scope required; not established by voice-note support.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "location",
+      "capability": "Location/venue/live-location",
+      "classification": "missing",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:5882-5913",
+        "plugins/platforms/telegram/telegram_live_location.py:1-64"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:380-507"
+      ],
+      "finding": "Telegram normalizes location; no corresponding native Talk location conversion inspected.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "contact-dice",
+      "capability": "Contacts/dice and platform-special objects",
+      "classification": "different",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:2699-2710",
+        "plugins/platforms/telegram/telegram_ingress.py:36-52",
+        "plugins/platforms/telegram/telegram_dice.py:1-28"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:380-507"
+      ],
+      "finding": "Telegram-specific UI objects; use Talk text/file equivalents only when real protocol supports them, not fabricated Telegram features.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "mention",
+      "capability": "Mention/reply/group observation and loop guard",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:5462-5798",
+        "gateway/run_inbound.py:249-252"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:380-507"
+      ],
+      "finding": "Bridge filters actors/loops; no native Talk addressed-message/observation policy with reply_expected and shared_session.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "proactive",
+      "capability": "Cross-platform send_message/home routing",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "gateway/platform_registry.py:105-117",
+        "gateway/delivery.py:204-376"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:223-242"
+      ],
+      "finding": "Native standalone target registered but only text delivery; get_chat_info is synthetic, not route discovery/readback.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "cron",
+      "capability": "Scheduled output and continuable cron conversation",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "gateway/platforms/base.py:1807-1819",
+        "gateway/platform_registry.py:105-117"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:112-170",
+        "hermes_plugins/nextcloud_talk/adapter.py:183-184"
+      ],
+      "finding": "Cron text target exists; no native inbound continuation. Do not count manual /deliver or environment presence as automatic cron firing proof.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "async",
+      "capability": "Detached delegation/process completion wake",
+      "classification": "missing",
+      "telegram_or_core_refs": [
+        "gateway/platforms/base.py:1799-1802",
+        "gateway/session_ingress.py:299-355"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:183-184",
+        "nextcloud_talk_hermes_bridge/sdk_entry.py:172-174"
+      ],
+      "finding": "Public plugin explicitly opts out; SDK declares stateless channel. Installed plugin falsely inherits capability by omission; no supported inbound wake path demonstrated.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "resume",
+      "capability": "Interactive restore and session resume",
+      "classification": "missing",
+      "telegram_or_core_refs": [
+        "gateway/platforms/base.py:1811-1819",
+        "gateway/session_authority.py:690-730"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:183-184"
+      ],
+      "finding": "Public plugin explicitly noninteractive. A configured CLI resume_session option does not establish native route/session ownership.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "memory",
+      "capability": "SOUL/context/memory lifecycle and review",
+      "classification": "different",
+      "telegram_or_core_refs": [
+        "gateway/run_turn.py:188-233",
+        "gateway/run_turn_runner.py:1076-1266"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:1268-1331",
+        "nextcloud_talk_hermes_bridge/sdk_entry.py:185-196"
+      ],
+      "finding": "Bridge prompt/memory synchronization differs from native runner lifecycle; SDK explicitly disables SOUL/context/memory/background review. Preserve native profile memory boundaries separately.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "tools-skills",
+      "capability": "Toolset/skill/MCP/provider model policy",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "gateway/run_turn.py:406-429",
+        "gateway/run_turn_runner.py:529-617"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:1004-1015",
+        "nextcloud_talk_hermes_bridge/sdk_entry.py:154-189"
+      ],
+      "finding": "Bridge can select tools/profile/skills; effective native platform-specific policy and availability need execution. No provider or tool was invoked in this audit.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "plugins",
+      "capability": "Plugin hooks/commands/native handler extension",
+      "classification": "partial",
+      "telegram_or_core_refs": [
+        "hermes_cli/plugins_context.py:504-529",
+        "hermes_cli/plugins_context.py:633-706",
+        "hermes_cli/plugins_context.py:799-801"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:223-242"
+      ],
+      "finding": "Talk registers platform metadata only; does not invoke native platform handler factories at connect or route inbound through native hooks.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "security-logs",
+      "capability": "Secret-safe/private diagnostics",
+      "classification": "different",
+      "telegram_or_core_refs": [
+        "gateway/run_inbound.py:151-253",
+        "gateway/run_turn_runner.py:812-815"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:1258-1258"
+      ],
+      "finding": "Public bridge message log prints display name/room/content; deployed entry disables conversation logging but private helper behavior must be independently reviewed. Audit artifacts exclude credentials and conversation rows.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "ui-clients",
+      "capability": "Composer/controls web/desktop/iOS/Android",
+      "classification": "frontend-required",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:2486-2515",
+        "plugins/platforms/telegram/adapter.py:3844-3955"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:223-242"
+      ],
+      "finding": "Hermes plugin registration does not install Talk client UI. Supported extensions and per-client behavior require separate version-specific review.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "rate-retry",
+      "capability": "Flood limits/reconnect/partial send retry",
+      "classification": "missing",
+      "telegram_or_core_refs": [
+        "plugins/platforms/telegram/adapter.py:3220-3489",
+        "plugins/platforms/telegram/telegram_flood_window.py:1-177"
+      ],
+      "nextcloud_public_refs": [
+        "hermes_plugins/nextcloud_talk/adapter.py:149-170"
+      ],
+      "finding": "Talk plugin blocking urllib request in async method, no retryable/error_kind/retry_after mapping or partial-send ledger; generic base cannot infer remote idempotence.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    },
+    {
+      "id": "permissions",
+      "capability": "Runtime isolation/shared-profile boundaries",
+      "classification": "different",
+      "telegram_or_core_refs": [
+        "gateway/session_ingress_context.py:132-236",
+        "gateway/run_runtime.py:38-71"
+      ],
+      "nextcloud_public_refs": [
+        "nextcloud_talk_hermes_bridge/bridge.py:996-1000",
+        "nextcloud_talk_hermes_bridge/sdk_entry.py:124-139"
+      ],
+      "finding": "Bridge policy guards shared native profile and SDK uses isolated state, neither creates OS sandbox. Native platform integration must not erase existing actor grants.",
+      "evidence_level": "source-inspected; not functional or live verified"
+    }
+  ],
+  "commands": [
+    {
+      "name": "start",
+      "line": 85,
+      "end_line": 86,
+      "gateway_only": true,
+      "busy_policy": "dispatch",
+      "busy_handler": "start",
+      "source_ref": "hermes_cli/commands.py:85-86",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "new",
+      "line": 87,
+      "end_line": 89,
+      "aliases": [
+        "reset"
+      ],
+      "args_hint": "[name]",
+      "busy_policy": "interrupt_then_dispatch",
+      "busy_handler": "new",
+      "source_ref": "hermes_cli/commands.py:87-89",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "different",
+      "bridge_overlap": "different semantics or partial custom implementation; bridge.py:745-851"
+    },
+    {
+      "name": "topic",
+      "line": 90,
+      "end_line": 91,
+      "gateway_only": true,
+      "args_hint": "[off|help|session-id]",
+      "source_ref": "hermes_cli/commands.py:90-91",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "different",
+      "bridge_overlap": "Telegram-private-topic specific, not ordinary Talk reply threading"
+    },
+    {
+      "name": "clear",
+      "line": 92,
+      "end_line": 93,
+      "cli_only": true,
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:92-93",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "redraw",
+      "line": 94,
+      "end_line": 95,
+      "cli_only": true,
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:94-95",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "history",
+      "line": 96,
+      "end_line": 97,
+      "cli_only": true,
+      "source_ref": "hermes_cli/commands.py:96-97",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "save",
+      "line": 98,
+      "end_line": 99,
+      "args_hint": "<json|md|html> [filename] [redact]",
+      "source_ref": "hermes_cli/commands.py:98-99",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "retry",
+      "line": 100,
+      "end_line": 100,
+      "source_ref": "hermes_cli/commands.py:100-100",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "prompt",
+      "line": 101,
+      "end_line": 102,
+      "cli_only": true,
+      "args_hint": "[initial text]",
+      "aliases": [
+        "compose"
+      ],
+      "source_ref": "hermes_cli/commands.py:101-102",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "undo",
+      "line": 103,
+      "end_line": 104,
+      "args_hint": "[N]",
+      "source_ref": "hermes_cli/commands.py:103-104",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "rewind",
+      "line": 105,
+      "end_line": 106,
+      "cli_only": true,
+      "args_hint": "[N | fork N]",
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:105-106",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "title",
+      "line": 107,
+      "end_line": 107,
+      "args_hint": "[name]",
+      "source_ref": "hermes_cli/commands.py:107-107",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "handoff",
+      "line": 108,
+      "end_line": 109,
+      "args_hint": "<platform>",
+      "cli_only": true,
+      "argument_mode": "options",
+      "source_ref": "hermes_cli/commands.py:108-109",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "branch",
+      "line": 110,
+      "end_line": 111,
+      "aliases": [
+        "fork"
+      ],
+      "args_hint": "[--here] [name]",
+      "source_ref": "hermes_cli/commands.py:110-111",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "worktree",
+      "line": 112,
+      "end_line": 114,
+      "cli_only": true,
+      "args_hint": "[new [name]|list|prune [--dry-run]]",
+      "subcommands": [
+        "new",
+        "list",
+        "prune"
+      ],
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:112-114",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "compress",
+      "line": 115,
+      "end_line": 116,
+      "aliases": [
+        "compact"
+      ],
+      "args_hint": "[here [N] | focus topic | --preview|--dry-run]",
+      "source_ref": "hermes_cli/commands.py:115-116",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "rollback",
+      "line": 117,
+      "end_line": 118,
+      "args_hint": "[number] [--all]",
+      "source_ref": "hermes_cli/commands.py:117-118",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "snapshot",
+      "line": 119,
+      "end_line": 121,
+      "cli_only": true,
+      "aliases": [
+        "snap"
+      ],
+      "args_hint": "[create|restore <id>|prune]",
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:119-121",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "export",
+      "line": 122,
+      "end_line": 123,
+      "cli_only": true,
+      "args_hint": "[profile] [-o output.tar.gz]",
+      "source_ref": "hermes_cli/commands.py:122-123",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "import",
+      "line": 124,
+      "end_line": 125,
+      "cli_only": true,
+      "args_hint": "<archive.tar.gz> [--name <name>]",
+      "source_ref": "hermes_cli/commands.py:124-125",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "stop",
+      "line": 126,
+      "end_line": 127,
+      "busy_policy": "interrupt_then_dispatch",
+      "busy_handler": "stop",
+      "source_ref": "hermes_cli/commands.py:126-127",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "different",
+      "bridge_overlap": "different semantics or partial custom implementation; bridge.py:745-851"
+    },
+    {
+      "name": "discard",
+      "line": 128,
+      "end_line": 129,
+      "gateway_only": true,
+      "busy_policy": "dispatch",
+      "source_ref": "hermes_cli/commands.py:128-129",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "pause",
+      "line": 130,
+      "end_line": 131,
+      "gateway_only": true,
+      "args_hint": "[reason | off]",
+      "busy_policy": "dispatch",
+      "source_ref": "hermes_cli/commands.py:130-131",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "approve",
+      "line": 132,
+      "end_line": 133,
+      "gateway_only": true,
+      "args_hint": "[session|always]",
+      "busy_policy": "dispatch",
+      "source_ref": "hermes_cli/commands.py:132-133",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "different",
+      "bridge_overlap": "different semantics or partial custom implementation; bridge.py:745-851"
+    },
+    {
+      "name": "deny",
+      "line": 134,
+      "end_line": 135,
+      "gateway_only": true,
+      "args_hint": "[all] [reason]",
+      "busy_policy": "dispatch",
+      "source_ref": "hermes_cli/commands.py:134-135",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "different",
+      "bridge_overlap": "different semantics or partial custom implementation; bridge.py:745-851"
+    },
+    {
+      "name": "bg",
+      "line": 136,
+      "end_line": 137,
+      "args_hint": "<prompt>",
+      "busy_policy": "dispatch",
+      "source_ref": "hermes_cli/commands.py:136-137",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "btw",
+      "line": 138,
+      "end_line": 139,
+      "args_hint": "<question>",
+      "busy_policy": "dispatch",
+      "source_ref": "hermes_cli/commands.py:138-139",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "agents",
+      "line": 140,
+      "end_line": 141,
+      "aliases": [
+        "tasks"
+      ],
+      "busy_policy": "dispatch",
+      "source_ref": "hermes_cli/commands.py:140-141",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "journey",
+      "line": 142,
+      "end_line": 144,
+      "aliases": [
+        "learning",
+        "memory-graph"
+      ],
+      "cli_only": true,
+      "args_hint": "[list|delete <id>|edit <id>]",
+      "subcommands": [
+        "list",
+        "delete",
+        "edit"
+      ],
+      "source_ref": "hermes_cli/commands.py:142-144",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "queue",
+      "line": 145,
+      "end_line": 148,
+      "aliases": [
+        "q"
+      ],
+      "args_hint": "[<prompt>|list|edit N <prompt>|rm N|move A B|clear]",
+      "subcommands": [
+        "list",
+        "edit",
+        "rm",
+        "move",
+        "clear",
+        "add"
+      ],
+      "busy_policy": "dispatch",
+      "busy_handler": "queue",
+      "source_ref": "hermes_cli/commands.py:145-148",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "different",
+      "bridge_overlap": "different semantics or partial custom implementation; bridge.py:745-851"
+    },
+    {
+      "name": "steer",
+      "line": 149,
+      "end_line": 150,
+      "aliases": [
+        "s"
+      ],
+      "args_hint": "<prompt>",
+      "busy_policy": "dispatch",
+      "busy_handler": "steer",
+      "source_ref": "hermes_cli/commands.py:149-150",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "goal",
+      "line": 151,
+      "end_line": 153,
+      "args_hint": "[text | -- <text> | draft <text> | show | gate add <cmd> | pause | resume | clear | status | wait <pid> | unwait]",
+      "argument_mode": "mixed",
+      "busy_policy": "dispatch",
+      "busy_handler": "goal",
+      "source_ref": "hermes_cli/commands.py:151-153",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "heartbeat",
+      "line": 154,
+      "end_line": 157,
+      "aliases": [
+        "hb"
+      ],
+      "args_hint": "[every <interval> <prompt> | status | pause | resume | clear]",
+      "subcommands": [
+        "status",
+        "pause",
+        "resume",
+        "clear"
+      ],
+      "busy_policy": "dispatch",
+      "source_ref": "hermes_cli/commands.py:154-157",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "refine",
+      "line": 158,
+      "end_line": 159,
+      "args_hint": "[focus instructions]",
+      "source_ref": "hermes_cli/commands.py:158-159",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "review",
+      "line": 160,
+      "end_line": 161,
+      "args_hint": "[review instructions]",
+      "source_ref": "hermes_cli/commands.py:160-161",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "loop",
+      "line": 162,
+      "end_line": 165,
+      "aliases": [
+        "proactive"
+      ],
+      "args_hint": "[interval] <prompt> [--times N] [--until <condition>] | status | pause | resume | stop",
+      "argument_mode": "mixed",
+      "busy_policy": "dispatch",
+      "busy_handler": "loop",
+      "source_ref": "hermes_cli/commands.py:162-165",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "plan",
+      "line": 166,
+      "end_line": 167,
+      "args_hint": "[task]",
+      "source_ref": "hermes_cli/commands.py:166-167",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "moa",
+      "line": 168,
+      "end_line": 169,
+      "args_hint": "<prompt>",
+      "busy_policy": "reject",
+      "busy_handler": "moa",
+      "source_ref": "hermes_cli/commands.py:168-169",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "subgoal",
+      "line": 170,
+      "end_line": 171,
+      "args_hint": "[text | remove N | clear]",
+      "busy_policy": "dispatch",
+      "source_ref": "hermes_cli/commands.py:170-171",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "status",
+      "line": 172,
+      "end_line": 173,
+      "busy_policy": "dispatch",
+      "source_ref": "hermes_cli/commands.py:172-173",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "different",
+      "bridge_overlap": "different semantics or partial custom implementation; bridge.py:745-851"
+    },
+    {
+      "name": "egress",
+      "line": 174,
+      "end_line": 176,
+      "args_hint": "[status]",
+      "subcommands": [
+        "status"
+      ],
+      "busy_policy": "dispatch",
+      "busy_handler": "egress",
+      "execute": "egress",
+      "source_ref": "hermes_cli/commands.py:174-176",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "context",
+      "line": 177,
+      "end_line": 178,
+      "aliases": [
+        "ctx"
+      ],
+      "args_hint": "[all]",
+      "subcommands": [
+        "all"
+      ],
+      "busy_policy": "dispatch",
+      "source_ref": "hermes_cli/commands.py:177-178",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "whoami",
+      "line": 179,
+      "end_line": 179,
+      "source_ref": "hermes_cli/commands.py:179-179",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "profile",
+      "line": 180,
+      "end_line": 181,
+      "busy_policy": "dispatch",
+      "execute": "profile",
+      "source_ref": "hermes_cli/commands.py:180-181",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "sethome",
+      "line": 182,
+      "end_line": 183,
+      "gateway_only": true,
+      "aliases": [
+        "set-home"
+      ],
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:182-183",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "resume",
+      "line": 184,
+      "end_line": 185,
+      "args_hint": "[name]",
+      "argument_mode": "mixed",
+      "source_ref": "hermes_cli/commands.py:184-185",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "sessions",
+      "line": 186,
+      "end_line": 186,
+      "source_ref": "hermes_cli/commands.py:186-186",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "config",
+      "line": 189,
+      "end_line": 190,
+      "cli_only": true,
+      "source_ref": "hermes_cli/commands.py:189-190",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "model",
+      "line": 191,
+      "end_line": 193,
+      "args_hint": "[model|reset] [--provider name] [--reasoning level] [--global|--session] [--refresh]",
+      "busy_policy": "reject",
+      "busy_handler": "model",
+      "desktop": "hidden",
+      "source_ref": "hermes_cli/commands.py:191-193",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "codex-runtime",
+      "line": 194,
+      "end_line": 196,
+      "aliases": [
+        "codex_runtime"
+      ],
+      "args_hint": "[auto|codex_app_server]",
+      "busy_policy": "reject",
+      "busy_handler": "codex-runtime",
+      "source_ref": "hermes_cli/commands.py:194-196",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "personality",
+      "line": 197,
+      "end_line": 198,
+      "args_hint": "[name]",
+      "argument_mode": "options",
+      "source_ref": "hermes_cli/commands.py:197-198",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "statusbar",
+      "line": 199,
+      "end_line": 200,
+      "cli_only": true,
+      "aliases": [
+        "sb"
+      ],
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:199-200",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "battery",
+      "line": 201,
+      "end_line": 203,
+      "cli_only": true,
+      "args_hint": "[on|off|status]",
+      "subcommands": [
+        "on",
+        "off",
+        "status"
+      ],
+      "source_ref": "hermes_cli/commands.py:201-203",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "timestamps",
+      "line": 204,
+      "end_line": 206,
+      "cli_only": true,
+      "args_hint": "[on|off|status]",
+      "subcommands": [
+        "on",
+        "off",
+        "status"
+      ],
+      "aliases": [
+        "ts"
+      ],
+      "source_ref": "hermes_cli/commands.py:204-206",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "diff",
+      "line": 207,
+      "end_line": 209,
+      "args_hint": "[staged|all|session] [--stat] [path...]",
+      "subcommands": [
+        "staged",
+        "all",
+        "session"
+      ],
+      "source_ref": "hermes_cli/commands.py:207-209",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "verbose",
+      "line": 210,
+      "end_line": 212,
+      "cli_only": true,
+      "gateway_config_gate": "display.tool_progress_command",
+      "busy_policy": "dispatch",
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:210-212",
+      "telegram_availability": "conditional",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "focus",
+      "line": 213,
+      "end_line": 215,
+      "cli_only": true,
+      "args_hint": "[on|off|status]",
+      "subcommands": [
+        "on",
+        "off",
+        "status"
+      ],
+      "source_ref": "hermes_cli/commands.py:213-215",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "footer",
+      "line": 216,
+      "end_line": 218,
+      "args_hint": "[on|off|status]",
+      "subcommands": [
+        "on",
+        "off",
+        "status"
+      ],
+      "busy_policy": "dispatch",
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:216-218",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "yolo",
+      "line": 219,
+      "end_line": 220,
+      "busy_policy": "dispatch",
+      "source_ref": "hermes_cli/commands.py:219-220",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "approvals",
+      "line": 221,
+      "end_line": 223,
+      "args_hint": "[manual|smart|off]",
+      "subcommands": [
+        "manual",
+        "smart",
+        "off"
+      ],
+      "source_ref": "hermes_cli/commands.py:221-223",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "reasoning",
+      "line": 224,
+      "end_line": 226,
+      "args_hint": "[level|show|hide|full|clamp] [--global]",
+      "subcommands": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra",
+        "show",
+        "hide",
+        "on",
+        "off",
+        "full",
+        "clamp",
+        "--global"
+      ],
+      "source_ref": "hermes_cli/commands.py:224-226",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "fast",
+      "line": 227,
+      "end_line": 230,
+      "args_hint": "[normal|fast|auto|cold|ultrafast|status] [--global]",
+      "subcommands": [
+        "normal",
+        "fast",
+        "auto",
+        "cold",
+        "ultrafast",
+        "ultra",
+        "status",
+        "on",
+        "off",
+        "--global"
+      ],
+      "desktop": "advanced",
+      "source_ref": "hermes_cli/commands.py:227-230",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "skin",
+      "line": 231,
+      "end_line": 232,
+      "cli_only": true,
+      "args_hint": "[name]",
+      "argument_mode": "options",
+      "source_ref": "hermes_cli/commands.py:231-232",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "indicator",
+      "line": 233,
+      "end_line": 235,
+      "cli_only": true,
+      "args_hint": "dynamic",
+      "subcommands": "dynamic",
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:233-235",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "voice",
+      "line": 236,
+      "end_line": 238,
+      "args_hint": "[on|off|tts|status]",
+      "subcommands": [
+        "on",
+        "off",
+        "tts",
+        "status"
+      ],
+      "desktop": "composer-voice",
+      "source_ref": "hermes_cli/commands.py:236-238",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "different",
+      "bridge_overlap": "different semantics or partial custom implementation; bridge.py:745-851"
+    },
+    {
+      "name": "wake",
+      "line": 239,
+      "end_line": 240,
+      "cli_only": true,
+      "args_hint": "[on|off|status]",
+      "subcommands": [
+        "on",
+        "off",
+        "status"
+      ],
+      "source_ref": "hermes_cli/commands.py:239-240",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "busy",
+      "line": 241,
+      "end_line": 244,
+      "args_hint": "[queue|steer|interrupt|status]",
+      "subcommands": [
+        "queue",
+        "steer",
+        "interrupt",
+        "status"
+      ],
+      "busy_policy": "dispatch",
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:241-244",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "autoprune",
+      "line": 245,
+      "end_line": 247,
+      "args_hint": "[on|off|later|status]",
+      "subcommands": [
+        "on",
+        "off",
+        "later",
+        "status"
+      ],
+      "busy_policy": "dispatch",
+      "execute": "autoprune",
+      "argument_mode": "options",
+      "source_ref": "hermes_cli/commands.py:245-247",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "tools",
+      "line": 250,
+      "end_line": 251,
+      "args_hint": "[list|disable|enable] [name...]",
+      "cli_only": true,
+      "argument_mode": "options",
+      "source_ref": "hermes_cli/commands.py:250-251",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "toolsets",
+      "line": 252,
+      "end_line": 253,
+      "cli_only": true,
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:252-253",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "skills",
+      "line": 254,
+      "end_line": 265,
+      "cli_only": true,
+      "gateway_config_gate": "skills.write_approval",
+      "subcommands": [
+        "search",
+        "browse",
+        "inspect",
+        "install",
+        "audit",
+        "pending",
+        "approve",
+        "reject",
+        "diff",
+        "approval"
+      ],
+      "desktop_subcommands": [
+        "pending",
+        "approve",
+        "reject",
+        "diff",
+        "approval"
+      ],
+      "source_ref": "hermes_cli/commands.py:254-265",
+      "telegram_availability": "conditional",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "memory",
+      "line": 266,
+      "end_line": 268,
+      "args_hint": "[pending|approve|reject|approval] [id|on|off]",
+      "subcommands": [
+        "pending",
+        "approve",
+        "reject",
+        "approval"
+      ],
+      "source_ref": "hermes_cli/commands.py:266-268",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "different",
+      "bridge_overlap": "different semantics or partial custom implementation; bridge.py:745-851"
+    },
+    {
+      "name": "bundles",
+      "line": 269,
+      "end_line": 270,
+      "execute": "bundles",
+      "source_ref": "hermes_cli/commands.py:269-270",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "pet",
+      "line": 271,
+      "end_line": 272,
+      "cli_only": true,
+      "args_hint": "[toggle|list|scale <n>|<slug>]",
+      "subcommands": [
+        "toggle",
+        "list",
+        "scale",
+        "off"
+      ],
+      "source_ref": "hermes_cli/commands.py:271-272",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "hatch",
+      "line": 273,
+      "end_line": 274,
+      "cli_only": true,
+      "aliases": [
+        "generate-pet"
+      ],
+      "args_hint": "[description]",
+      "source_ref": "hermes_cli/commands.py:273-274",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "learn",
+      "line": 275,
+      "end_line": 276,
+      "args_hint": "<what to learn from>",
+      "source_ref": "hermes_cli/commands.py:275-276",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "init",
+      "line": 277,
+      "end_line": 278,
+      "args_hint": "[notes]",
+      "source_ref": "hermes_cli/commands.py:277-278",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "cron",
+      "line": 279,
+      "end_line": 282,
+      "cli_only": true,
+      "args_hint": "[subcommand]",
+      "subcommands": [
+        "list",
+        "add",
+        "create",
+        "edit",
+        "pause",
+        "resume",
+        "run",
+        "remove"
+      ],
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:279-282",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "suggestions",
+      "line": 283,
+      "end_line": 285,
+      "aliases": [
+        "suggest"
+      ],
+      "args_hint": "[accept|dismiss N | catalog]",
+      "subcommands": [
+        "accept",
+        "dismiss",
+        "catalog",
+        "clear"
+      ],
+      "source_ref": "hermes_cli/commands.py:283-285",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "blueprint",
+      "line": 286,
+      "end_line": 287,
+      "aliases": [
+        "bp"
+      ],
+      "args_hint": "[name] [slot=value ...]",
+      "source_ref": "hermes_cli/commands.py:286-287",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "curator",
+      "line": 288,
+      "end_line": 291,
+      "args_hint": "[subcommand]",
+      "subcommands": [
+        "status",
+        "run",
+        "pause",
+        "resume",
+        "pin",
+        "unpin",
+        "restore",
+        "list-archived"
+      ],
+      "desktop": "advanced",
+      "source_ref": "hermes_cli/commands.py:288-291",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "kanban",
+      "line": 292,
+      "end_line": 300,
+      "args_hint": "[subcommand]",
+      "subcommands": [
+        "init",
+        "boards",
+        "create",
+        "list",
+        "ls",
+        "show",
+        "assign",
+        "reclaim",
+        "reassign",
+        "diagnostics",
+        "diag",
+        "link",
+        "unlink",
+        "claim",
+        "comment",
+        "complete",
+        "edit",
+        "block",
+        "unblock",
+        "archive",
+        "tail",
+        "dispatch",
+        "stats",
+        "notify-subscribe",
+        "notify-list",
+        "notify-unsubscribe",
+        "log",
+        "runs",
+        "heartbeat",
+        "assignees",
+        "context",
+        "specify",
+        "gc"
+      ],
+      "busy_policy": "dispatch",
+      "desktop": "advanced",
+      "source_ref": "hermes_cli/commands.py:292-300",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "reload",
+      "line": 301,
+      "end_line": 302,
+      "cli_only": true,
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:301-302",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "reload-mcp",
+      "line": 303,
+      "end_line": 304,
+      "aliases": [
+        "reload_mcp"
+      ],
+      "desktop": "advanced",
+      "source_ref": "hermes_cli/commands.py:303-304",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "reload-skills",
+      "line": 305,
+      "end_line": 306,
+      "aliases": [
+        "reload_skills"
+      ],
+      "desktop": "advanced",
+      "source_ref": "hermes_cli/commands.py:305-306",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "browser",
+      "line": 307,
+      "end_line": 309,
+      "cli_only": true,
+      "args_hint": "[connect|disconnect|status]",
+      "subcommands": [
+        "connect",
+        "disconnect",
+        "status"
+      ],
+      "source_ref": "hermes_cli/commands.py:307-309",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "plugins",
+      "line": 310,
+      "end_line": 312,
+      "cli_only": true,
+      "desktop": "terminal",
+      "args_hint": "[update|auto-update [on|off]]",
+      "subcommands": [
+        "update",
+        "auto-update"
+      ],
+      "source_ref": "hermes_cli/commands.py:310-312",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "commands",
+      "line": 315,
+      "end_line": 317,
+      "gateway_only": true,
+      "args_hint": "[page]",
+      "busy_policy": "dispatch",
+      "execute": "gateway_commands",
+      "source_ref": "hermes_cli/commands.py:315-317",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "help",
+      "line": 318,
+      "end_line": 319,
+      "busy_policy": "dispatch",
+      "execute": "gateway_help",
+      "args_hint": "[skills|<filter>]",
+      "source_ref": "hermes_cli/commands.py:318-319",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "different",
+      "bridge_overlap": "different semantics or partial custom implementation; bridge.py:745-851"
+    },
+    {
+      "name": "palette",
+      "line": 320,
+      "end_line": 321,
+      "cli_only": true,
+      "busy_policy": "dispatch",
+      "source_ref": "hermes_cli/commands.py:320-321",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "restart",
+      "line": 322,
+      "end_line": 323,
+      "gateway_only": true,
+      "busy_policy": "dispatch",
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:322-323",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "usage",
+      "line": 324,
+      "end_line": 325,
+      "args_hint": "[reset [--force]]",
+      "source_ref": "hermes_cli/commands.py:324-325",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "subscription",
+      "line": 326,
+      "end_line": 327,
+      "cli_only": true,
+      "aliases": [
+        "upgrade"
+      ],
+      "source_ref": "hermes_cli/commands.py:326-327",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "login",
+      "line": 328,
+      "end_line": 329,
+      "busy_policy": "dispatch",
+      "desktop": "settings",
+      "source_ref": "hermes_cli/commands.py:328-329",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "topup",
+      "line": 330,
+      "end_line": 330,
+      "source_ref": "hermes_cli/commands.py:330-330",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "insights",
+      "line": 331,
+      "end_line": 332,
+      "args_hint": "[days]",
+      "desktop": "advanced",
+      "source_ref": "hermes_cli/commands.py:331-332",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "platforms",
+      "line": 333,
+      "end_line": 334,
+      "cli_only": true,
+      "aliases": [
+        "gateway"
+      ],
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:333-334",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "platform",
+      "line": 335,
+      "end_line": 336,
+      "gateway_only": true,
+      "args_hint": "<pause|resume|list> [name]",
+      "source_ref": "hermes_cli/commands.py:335-336",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "copy",
+      "line": 337,
+      "end_line": 338,
+      "cli_only": true,
+      "args_hint": "[number]",
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:337-338",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "paste",
+      "line": 339,
+      "end_line": 340,
+      "cli_only": true,
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:339-340",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "image",
+      "line": 341,
+      "end_line": 342,
+      "cli_only": true,
+      "args_hint": "<path>",
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:341-342",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    },
+    {
+      "name": "update",
+      "line": 343,
+      "end_line": 344,
+      "busy_policy": "dispatch",
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:343-344",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "version",
+      "line": 345,
+      "end_line": 346,
+      "aliases": [
+        "v"
+      ],
+      "busy_policy": "dispatch",
+      "execute": "version",
+      "source_ref": "hermes_cli/commands.py:345-346",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "different",
+      "bridge_overlap": "different semantics or partial custom implementation; bridge.py:745-851"
+    },
+    {
+      "name": "debug",
+      "line": 347,
+      "end_line": 349,
+      "args_hint": "[upload|nous upload|local]",
+      "source_ref": "hermes_cli/commands.py:347-349",
+      "telegram_availability": "source-defined gateway command; platform/config/authorization may gate",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "missing"
+    },
+    {
+      "name": "quit",
+      "line": 352,
+      "end_line": 353,
+      "cli_only": true,
+      "aliases": [
+        "exit"
+      ],
+      "args_hint": "[--delete]",
+      "desktop": "terminal",
+      "source_ref": "hermes_cli/commands.py:352-353",
+      "telegram_availability": "unsupported-cli-only",
+      "nextcloud_native": "missing: no native inbound dispatch",
+      "evidence_level": "AST source inspection only",
+      "classification": "unsupported"
+    }
+  ]
+}

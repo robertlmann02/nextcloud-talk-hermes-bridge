@@ -13,6 +13,7 @@ This is an independent integration, not an official Nextcloud or Hermes product.
 ## Features
 
 - Signed webhook intake and signed Talk replies, with bot-loop suppression.
+- Optional processing-status reactions on the existing bridge path (`TALK_PROCESSING_REACTIONS=1`), without switching execution modes.
 - Explicit user/room admission and intersecting global, room, and user tool grants.
 - Durable queued work, bounded workers, per-room ordering, duplicate-event protection, and job inspection/cancellation requests.
 - Short-term conversation context and optional compatible SQLite memory, with room-scoped raw-message retrieval and user-level context keys.
@@ -37,7 +38,7 @@ flowchart LR
     Delivery --> Talk
 ```
 
-The public bridge uses the Hermes CLI subprocess transport. Included SDK/callback and artifact-publication primitives are not automatically enabled public capabilities. See [architecture](docs/architecture.md).
+The default bridge uses the Hermes CLI subprocess transport. An experimental, explicitly selected native gateway adapter is also available in this development tree; it does not replace legacy mode or certify complete Telegram parity. See [native feature status](docs/native-feature-status.md), [native installation gates](docs/native-installation.md), and the [source parity baseline](docs/telegram-parity-baseline.md). SDK/callback and artifact-publication primitives are not automatically enabled public capabilities. See [architecture](docs/architecture.md).
 
 ## System requirements
 

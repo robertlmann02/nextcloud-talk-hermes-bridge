@@ -1,13 +1,13 @@
-"""Hermes native cron delivery integration for Nextcloud Talk.
+"""Nextcloud Talk platform registration with a legacy cron default.
 
-This module is intentionally small and dependency-free so it can be copied into
-Hermes' bundled platform directory or loaded as a platform plugin. It registers
-``deliver=nextcloud_talk`` with a standalone sender that posts finished cron
-output to a trusted Nextcloud Talk Hermes Bridge ``/deliver`` endpoint.
+The dependency-free legacy adapter preserves standalone cron delivery. Native
+inbound operation is an explicit operator opt-in and imports the full installed
+Hermes adapter lazily; failure never falls back to CLI execution.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import urllib.error
@@ -81,12 +81,56 @@ def check_requirements() -> bool:
     return True
 
 
-def validate_config(_config: Any = None) -> bool:
-    return bool(_env("NEXTCLOUD_TALK_DELIVER_URL") and _env("NEXTCLOUD_TALK_DELIVER_SECRET"))
+def execution_mode(config: Any = None) -> str:
+    """Operator-only selection. Unknown values never downgrade to legacy."""
+    extra = getattr(config, "extra", {}) if config is not None else {}
+    if not isinstance(extra, dict):
+        raise ValueError("invalid_nextcloud_extra")
+    value = extra.get("mode", _env("NEXTCLOUD_TALK_MODE") or "legacy")
+    if not isinstance(value, str) or value not in {"legacy", "native"}:
+        raise ValueError("invalid_nextcloud_mode")
+    return value
 
 
-def is_connected() -> bool:
-    return bool(_env("NEXTCLOUD_TALK_DELIVER_URL") and _env("NEXTCLOUD_TALK_DELIVER_SECRET"))
+def _native_config(config: Any = None) -> Any:
+    """Copy operator configuration; never mutate another profile's config."""
+    result = copy.copy(config) if config is not None else PlatformConfig()
+    extra = dict(getattr(result, "extra", {}) or {})
+    if "native" not in extra:
+        raw = _env("NEXTCLOUD_TALK_NATIVE_CONFIG")
+        if not raw or len(raw) > 65536:
+            raise ValueError("native_configuration_required")
+        payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            raise ValueError("invalid_native_configuration")
+        extra["native"] = payload
+    elif not isinstance(extra["native"], dict):
+        raise ValueError("invalid_native_configuration")
+    extra["mode"] = "native"
+    result.extra = extra
+    return result
+
+
+def validate_config(config: Any = None) -> bool:
+    try:
+        if execution_mode(config) == "native":
+            from .native_adapter import validate_native_config
+            return bool(validate_native_config(_native_config(config)))
+        return bool(_env("NEXTCLOUD_TALK_DELIVER_URL") and _env("NEXTCLOUD_TALK_DELIVER_SECRET"))
+    except (ImportError, ValueError, TypeError, AttributeError):
+        return False
+
+
+def is_connected(config: Any = None) -> bool:
+    return validate_config(config)
+
+
+def adapter_factory(config: Any) -> Any:
+    if execution_mode(config) == "native":
+        # No compatibility stubs or automatic CLI fallback are allowed here.
+        from .native_adapter import NextcloudTalkAdapter
+        return NextcloudTalkAdapter(_native_config(config))
+    return NextcloudTalkCronAdapter(config)
 
 
 def _platform_value() -> Any:
@@ -100,6 +144,15 @@ def _platform_value() -> Any:
 
 
 def _env_enablement() -> dict[str, Any] | None:
+    if execution_mode() == "native":
+        config = _native_config()
+        if not validate_config(config):
+            return None
+        result: dict[str, Any] = {"extra": config.extra}
+        room = _env("NEXTCLOUD_TALK_HOME_ROOM")
+        if room:
+            result["home_channel"] = {"chat_id": room, "name": "Nextcloud Talk"}
+        return result
     if not is_connected():
         return None
     room = _env("NEXTCLOUD_TALK_HOME_ROOM")
@@ -224,7 +277,9 @@ def register(ctx: Any) -> None:
     ctx.register_platform(
         name="nextcloud_talk",
         label="Nextcloud Talk",
-        adapter_factory=lambda cfg: NextcloudTalkCronAdapter(cfg),
+        adapter_factory=adapter_factory,
+        allowed_users_env="NEXTCLOUD_TALK_ALLOWED_USERS",
+        trusted_inbound=False,
         check_fn=check_requirements,
         validate_config=validate_config,
         required_env=["NEXTCLOUD_TALK_DELIVER_URL", "NEXTCLOUD_TALK_DELIVER_SECRET"],

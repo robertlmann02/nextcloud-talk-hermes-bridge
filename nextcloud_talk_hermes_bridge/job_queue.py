@@ -102,7 +102,10 @@ class SQLiteJobQueue:
             self.db.close()
             raise
 
-    def enqueue(self, payload, event_key, room_id, actor_id, *, idempotent=False, max_attempts=1):
+    def enqueue(self, payload, event_key, room_id, actor_id, *, idempotent=False, max_attempts=1,
+                strict_payload=False):
+        if type(strict_payload) is not bool:
+            raise ValueError('strict_payload must be boolean')
         event_digest = hashlib.sha256(_identifier(event_key, 'event_key').encode()).hexdigest()
         _identifier(room_id, 'room_id')
         _identifier(actor_id, 'actor_id')
@@ -119,6 +122,8 @@ class SQLiteJobQueue:
                 # Stable event identifiers may never alias a different principal.
                 if receipt['room_id'] != room_id or receipt['actor_id'] != actor_id:
                     raise StateConflict('Event key belongs to another room/actor')
+                if strict_payload and receipt['payload'] != payload:
+                    raise StateConflict('Event key has different normalized content')
                 receipt['duplicate'] = True
                 return receipt
             pending = conn.execute("SELECT count(*) FROM jobs WHERE state='queued'").fetchone()[0]

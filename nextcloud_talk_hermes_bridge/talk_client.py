@@ -4,6 +4,7 @@ No redirects, cookies, environment proxies, automatic retries or public shares.
 Owner credential/account binding and existing DAV folder are operator inputs.
 """
 from __future__ import annotations
+
 import base64
 import hashlib
 import hmac
@@ -41,13 +42,15 @@ def _unique_pairs(pairs):
     return result
 
 
-def parse_ocs(body):
+def parse_ocs(body, *, max_bytes=65536):
     """Bounded JSON/XML OCS parsing. No DTD/entities or encoding evasions."""
-    if not isinstance(body, bytes) or len(body) > 65536:
+    if type(max_bytes) is not int or not 1 <= max_bytes <= 2_097_152:
+        raise TransportError('response_limit_invalid')
+    if not isinstance(body, bytes) or len(body) > max_bytes:
         raise TransportError('response_size_denied')
     try:
         text = body.decode('utf-8-sig')
-        if '\x00' in text or re.search(r'<!\s*(DOCTYPE|ENTITY)', text, re.I):
+        if '\x00' in text or re.search(r'<!\s*(DOCTYPE|ENTITY)', text, re.IGNORECASE):
             raise ValueError()
         if text.lstrip().startswith('{'):
             ocs = json.loads(text, object_pairs_hook=_unique_pairs)['ocs']
@@ -151,6 +154,59 @@ class PrivateTalkClient:
             raise TransportError('read_limit_invalid')
         return self._request('GET', self._dav + _component(name), headers={'Authorization': self._auth},
                              cap=max_bytes, accepted=(200,))
+
+    def resolve_post_receipt(self, reference_id, message):
+        """Read an exact bot-authored post after an ambiguous/null send receipt.
+
+        This never posts/retries. The owner credential is scoped to the pinned
+        conversation. No display-name or HTTP-status substitution is permitted.
+        """
+        if (not isinstance(reference_id, str) or
+                re.fullmatch(r'[A-Za-z0-9_-]{16,128}', reference_id) is None or
+                not isinstance(message, str) or not message or len(message) > 28000):
+            raise TransportError('receipt_fields_invalid')
+        url = (self._base + '/ocs/v2.php/apps/spreed/api/v1/chat/' + self._room
+               + '?format=json&lookIntoFuture=0&limit=100')
+        body = self._request('GET', url,
+                             headers={'Authorization': self._auth, 'OCS-APIRequest': 'true',
+                                      'Accept': 'application/json'},
+                             cap=2_097_152, accepted=(200,))
+        rows = parse_ocs(body, max_bytes=2_097_152)
+        if not isinstance(rows, list):
+            raise TransportError('post_receipt_unconfirmed')
+        matches = [row for row in rows if isinstance(row, dict)
+                   and row.get('actorType') == 'bots'
+                   and row.get('token') == self.scope.room_id
+                   and row.get('referenceId') == reference_id
+                   and row.get('message') == message]
+        if len(matches) != 1:
+            raise TransportError('post_receipt_unconfirmed')
+        ident = matches[0].get('id')
+        if (type(ident) not in (int, str) or
+                re.fullmatch(r'[1-9][0-9]{0,18}', str(ident)) is None):
+            raise TransportError('post_receipt_unconfirmed')
+        return {'message_id': int(str(ident))}
+
+    def set_reaction(self, message_id, reaction, *, remove=False):
+        """Use the bot's own reaction identity; never impersonate the owner account."""
+        if (type(message_id) not in (str, int) or
+                re.fullmatch(r'[1-9][0-9]{0,18}', str(message_id)) is None or
+                not isinstance(reaction, str) or not reaction.strip() or len(reaction.encode('utf-8')) > 128 or
+                any(ord(c) < 32 for c in reaction) or type(remove) is not bool):
+            raise TransportError('reaction_fields_invalid')
+        random = secrets.token_hex(32)
+        signature = hmac.new(self._secret.encode(), (random + reaction).encode(), hashlib.sha256).hexdigest()
+        body = self._request('DELETE' if remove else 'POST',
+                             self._base + '/ocs/v2.php/apps/spreed/api/v1/bot/' + self._room
+                             + '/reaction/' + str(message_id),
+                             urllib.parse.urlencode({'reaction': reaction}).encode(),
+                             {'OCS-APIRequest': 'true', 'Accept': 'application/json',
+                              'Content-Type': 'application/x-www-form-urlencoded',
+                              'X-Nextcloud-Talk-Bot-Random': random,
+                              'X-Nextcloud-Talk-Bot-Signature': signature},
+                             accepted=(200,) if remove else (200, 201))
+        parse_ocs(body)
+        return {'ok': True}
 
     def post(self, message, *, reply_to=0, thread_title='', thread_id=0, silent=False, reference_id=''):
         if not isinstance(message, str) or not message or len(message) > 28000:
