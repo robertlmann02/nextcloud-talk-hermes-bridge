@@ -1218,7 +1218,9 @@ def _post_final(token: str, message: str, reply_to: int = 0):
         return post(token, message, reply_to)
     if token != execution.decision.room_id:
         raise PermissionError("reply_route_changed")
-    key = "reply:" + execution.job_id
+    if (execution.delivery_id or execution.job_id).startswith("team:") and execution.cancellation.is_set():
+        raise InterruptedError("team_reply_cancelled")
+    key = "reply:" + (execution.delivery_id or execution.job_id)
     ledger = execution.runtime.queue
     reservation = ledger.reserve_delivery(key, {"room": token, "message": message, "reply_to": reply_to},
                                           job_id=execution.job_id)
@@ -1228,6 +1230,8 @@ def _post_final(token: str, message: str, reply_to: int = 0):
             return 201
         raise ExecutionUncertain("reply_delivery_unconfirmed")
     result = {}
+    if (execution.delivery_id or execution.job_id).startswith("team:") and execution.cancellation.is_set():
+        raise InterruptedError("team_reply_cancelled")
     status = post(token, message, reply_to, reference_id=hashlib.sha256(key.encode()).hexdigest(),
                   _message_result=result)
     if status not in {200, 201}:

@@ -33,6 +33,7 @@ class ExecutionContext:
     job_id: str
     decision: PermissionDecision
     cancellation: "Cancellation"
+    delivery_id: str = ""
 
 
 class Cancellation(Protocol):
@@ -111,7 +112,7 @@ class _LazyArtifactClient:
 
 class BridgeRuntime:
     def __init__(self, adapter, *, env=None, start_workers=True,
-                 artifact_grants=(), artifact_client_factory=None):
+                 artifact_grants=(), artifact_client_factory=None, team_runner=None, team_board=None):
         # Only trusted operator construction may opt in: no incoming event,
         # display actor, HTTP options, or model prose can supply grants/owners.
         self.artifact_grants = tuple(artifact_grants)
@@ -135,6 +136,7 @@ class BridgeRuntime:
         self.pool = None
         self._owner_fd = None
         self._closed = False
+        self.team = None
         parent = self.settings.queue_db.parent
         parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         lock_path = self.settings.queue_db.with_suffix(".runtime.lock")
@@ -158,6 +160,11 @@ class BridgeRuntime:
             # The exclusive instance lock proves the old bridge owner is gone.
             # Recovery terminates old running records; it never reruns tool work.
             self.queue.recover_interrupted()
+            from .team_config import TeamConfig
+            team_config = TeamConfig.from_env(self.env)
+            if team_config.enabled:
+                from .team_mode import TeamMode
+                self.team = TeamMode(team_config, self.settings.state_dir, runner=team_runner, board=team_board)
             if start_workers:
                 self.pool = create_worker_pool(
                     self.queue, self._execute,
@@ -195,6 +202,14 @@ class BridgeRuntime:
                 control_text = "/" + ("deny" if parsed[0] == "stop" else parsed[0]) + (" " + parsed[1] if parsed[1] else "")
             if self.approvals.resolve_text(room, control_actor, control_text):
                 return {"accepted": True, "control": True}
+            if self.team is not None:
+                try:
+                    team_control = self.team.control(event, decision)
+                except (PermissionError, ValueError, RuntimeError):
+                    team_control = "Team request denied or invalid; check the project, assignment and operator grant."
+                if team_control is not None:
+                    self.adapter.post(room, team_control, event.get("message_id", 0))
+                    return {"accepted": True, "control": True}
             control = self._job_command(event, decision)
             if control is not None:
                 self.adapter.post(room, control, event.get("message_id", 0))
@@ -267,6 +282,15 @@ class BridgeRuntime:
                     acknowledged = reaction(decision.room_id, message_id, '👀') is True
                 except Exception:  # noqa: BLE001 - decorative UI must not block task execution.
                     pass
+            if self.team is not None:
+                try:
+                    started = self.team.start(event, decision, job["id"], self._team_post(event, decision))
+                except (PermissionError, ValueError, RuntimeError):
+                    self.adapter.post(decision.room_id, "Team request denied or failed; check operator configuration and /team progress.", event.get("message_id", 0))
+                    return {"ok": False, "team": True}
+                if started:
+                    completed = True
+                    return {"ok": True, "team": True}
             self.adapter.handle(event)
             completed = True
             return {"ok": True}
@@ -280,6 +304,29 @@ class BridgeRuntime:
                     pass
             self.approvals.cancel_run(job["id"])
             _CURRENT.reset(token)
+
+    def _team_post(self, event, decision):
+        parent = current_execution()
+        if parent is None or parent.runtime is not self:
+            raise PermissionError("team_admitted_execution_required")
+        def publish(assignment_id, phase, message, cancellation):
+            # Re-authorize the pinned caller before every asynchronous send.
+            fresh = self.policy.evaluate(event)
+            if not fresh.allowed or fresh != decision or cancellation.is_set():
+                raise PermissionError("team_delivery_denied_or_cancelled")
+            execution = ExecutionContext(self, parent.job_id, decision, cancellation,
+                                         delivery_id="team:" + assignment_id + ":" + phase)
+            token = _CURRENT.set(execution)
+            try:
+                final = getattr(self.adapter, "_post_final", None)
+                if not callable(final):
+                    raise RuntimeError("team_receipt_adapter_required")
+                status = final(decision.room_id, message, event.get("message_id", 0))
+                if status not in {200, 201}:
+                    raise ExecutionUncertain("team_delivery_unconfirmed")
+            finally:
+                _CURRENT.reset(token)
+        return publish
 
     def request_approval(self, request, execution: ExecutionContext):
         displayed = self.adapter._redact_approval_text(request.prompt)
@@ -415,6 +462,8 @@ class BridgeRuntime:
         if self._closed:
             return True
         if self.pool is not None and not self.pool.close(timeout=timeout):
+            return False
+        if self.team is not None and not self.team.close(timeout=timeout):
             return False
         self.queue.close()
         if self._owner_fd is not None:

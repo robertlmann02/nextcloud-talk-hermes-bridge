@@ -41,6 +41,17 @@ class PackagingQualityTests(unittest.TestCase):
         self.assertTrue((ROOT / 'nextcloud_talk_hermes_bridge/migrations/__init__.py').is_file())
         self.assertTrue((ROOT / 'hermes_plugins/nextcloud_talk/plugin.yaml').is_file())
 
+    def test_team_configuration_example_is_shipped(self):
+        import json
+        from nextcloud_talk_hermes_bridge.team_config import TeamConfig
+        example = ROOT / 'docs/examples/team-mode.json'
+        data = json.loads(example.read_text())
+        config = TeamConfig.from_env({'TALK_TEAM_MODE': '1', 'TALK_TEAM_CONFIG': example.read_text(),
+                                      'NEXTCLOUD_URL': data['site'], 'HERMES_PROFILE': data['profile']})
+        self.assertEqual(len(config.roles), 16)
+        self.assertIn('*.json', (ROOT / 'MANIFEST.in').read_text().split('recursive-include docs ', 1)[1].splitlines()[0])
+        self.assertIn('TALK_TEAM_MODE=0', (ROOT / '.env.example').read_text())
+
     def test_public_entrypoints_preserved(self):
         scripts = self.project['project']['scripts']
         self.assertEqual(scripts['nextcloud-talk-hermes-bridge'], 'nextcloud_talk_hermes_bridge.bridge:main')
