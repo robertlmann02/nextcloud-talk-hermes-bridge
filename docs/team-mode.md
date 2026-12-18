@@ -47,6 +47,22 @@ TALK_TEAM_MODE=0
 
 While disabled, the parser does not read the optional JSON configuration. When enabled, `TALK_TEAM_CONFIG_FILE` takes precedence over inline `TALK_TEAM_CONFIG`. The bridge does not automatically source `.env`; use your existing deployment's environment mechanism.
 
+### Enable Team Mode explicitly
+
+1. Copy [the example JSON](examples/team-mode.json) to a private configuration file. Replace the synthetic site, profile, actor, room, project, model and runtime paths with values for an authorized isolated test deployment.
+2. Install and verify the [runtime prerequisites](#runtime-prerequisites), including the compatible memory provider, and retain the draft-only permissions and conservative limits.
+3. Set these values in that test bridge service's existing environment source:
+
+   ```dotenv
+   TALK_TEAM_MODE=1
+   TALK_TEAM_CONFIG_FILE=/home/example-user/.config/nextcloud-talk-hermes-bridge/team-mode.json
+   ```
+
+4. Restart only that test bridge using its existing deployment procedure. Complete the [isolated acceptance checklist](#isolated-acceptance-checklist), then use `/team` and an explicitly granted project command to inspect the result.
+5. To return to the standard single-assistant route, set `TALK_TEAM_MODE=0` and follow [disable and roll back](#disable-and-roll-back). Existing work and retained records require separate review.
+
+These are opt-in instructions, not production activation. Merely copying the example or setting the switch without valid runtime, model and authorization settings is not a working setup.
+
 ### Identity and runtime settings
 
 | Field | Requirement |
@@ -85,7 +101,7 @@ The controller counts `max_calls` per specialist-worker admission, not per indiv
 
 Each supported role accepts `instructions`, `responsibilities`, `tools`, `permissions`, `memory_scope`, and optional `model`. A nonempty role model must belong to the operator's top-level `models` allowlist; omission or an empty string uses the top-level model. Incoming preferences cannot select a model. Only `[]` and `["web"]` are accepted tool selections; `permissions` must be `["draft"]`, and `memory_scope` must be `"specialist"` (no arbitrary namespace names). The researcher defaults to web tools; other roles default to no tools. Keep drafting roles tool-free unless a separately reviewed requirement justifies read-only research access.
 
-The Marblism comparison is [research material](team-mode-research.md), not a required integration. No Marblism subscription or activation is needed. The candidate MCP endpoint's OAuth contract remains unverified, and the current example deliberately contains no invented OAuth fields or scopes.
+See the [Team Mode design notes](team-mode-research.md) for architecture and integration boundaries. Team Mode has no additional collaboration-service subscription dependency. External OAuth/MCP connectors are not implemented, and the example contains no invented OAuth fields or scopes.
 
 ### Runtime prerequisites
 
@@ -165,7 +181,7 @@ The documentation gate is `python scripts/check_documentation.py`. Passing that 
 
 Development verification on December 17, 2026 exercised the installed Hermes revision `a428f534` with its Python 3.11 interpreter and a hardened Mann Memory provider. Separate real provider sessions produced a research handoff, website draft, social draft and targeted social revision from a commit-pinned source packet. Native Kanban recorded the dependencies. Progress was read during execution; a separate cancellation stopped the observed worker process, prevented downstream drafts and retained an uncertain-attempt review state. Successful memory shutdown drained its writes. This was source-packet research, not an exercised live web-tool lookup.
 
-Bridge admission, authenticated knowledge commands, request/receipt wiring, cross-owner rejection, retry fencing and cancellation races have automated fixture coverage. Real model execution and fixture Talk transport are separate evidence: no production activation or live Team Mode Talk receipt is established. Recurrence, arbitrary task decomposition, external actions and Marblism OAuth remain outside this acceptance.
+Bridge admission, authenticated knowledge commands, request/receipt wiring, cross-owner rejection, retry fencing and cancellation races have automated fixture coverage. Real model execution and fixture Talk transport are separate evidence: no production activation or live Team Mode Talk receipt is established. Recurrence, arbitrary task decomposition, external actions and external OAuth connectors remain outside this acceptance.
 
 ## Disable and roll back
 

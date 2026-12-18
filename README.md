@@ -128,7 +128,7 @@ Start with [.env.example](.env.example), then review:
 - [Memory scope and isolation](docs/context-isolation.md).
 - [Scheduling and proactive delivery](docs/automation.md).
 - [Experimental native Gateway setup](docs/native-installation.md).
-- [Experimental Team Mode: specialist drafts, configuration, and rollback](docs/team-mode.md).
+- [Optional Team Mode (experimental): specialist drafts, explicit activation with `TALK_TEAM_MODE=1`, and rollback](docs/team-mode.md#enable-team-mode-explicitly). Disabled by default.
 
 The default examples use `web,vision` tools with YOLO and hook acceptance off. Adding tools or skills changes the assistant's capabilities and access; review grants before enabling them. A profile is configuration isolation, not an operating-system sandbox.
 
