@@ -29,6 +29,11 @@ messages such as a daily system report. These are configurable capabilities, not
 an assurance that every installation has a model, media tools, memory backend,
 or scheduled jobs ready to use.
 
+Optional experimental [Team Mode](docs/team-mode.md) provides bounded specialist
+collaboration and draft-only handoffs in an explicitly authorized scope. It is off
+by default and requires a compatible native Hermes runtime. Recurring team
+assignments and external OAuth/MCP actions are not connected or enabled.
+
 The default container supplies the bridge and delivery plugin, not a ready-to-run
 model backend. Provision a compatible Hermes runtime and provider configuration
 separately. No provider credentials or Nextcloud app passwords are bundled.
