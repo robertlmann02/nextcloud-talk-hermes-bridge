@@ -18,6 +18,7 @@ from gateway.platforms.event import MessageEvent, MessageType, ProcessingOutcome
 from gateway.session import SessionSource
 
 from nextcloud_talk_hermes_bridge.events import validate_event
+from nextcloud_talk_hermes_bridge.job_queue import FinalDeliveryFailed
 from nextcloud_talk_hermes_bridge.native_commands import classify_native_command
 from nextcloud_talk_hermes_bridge.native_config import NativeConfig
 from nextcloud_talk_hermes_bridge.native_transport import NativeTransport
@@ -32,6 +33,7 @@ class _Settlement:
     outcome: object = None
     final_receipts: list = field(default_factory=list)
     failed: bool = False
+    final_failed: bool = False
     fenced: bool = False
     inflight: int = 0
     sequence: int = 0
@@ -54,7 +56,7 @@ class NextcloudTalkAdapter(BasePlatformAdapter):
     supports_async_delivery = False
     interactive_resume = False
     SUPPORTS_MESSAGE_EDITING = False
-    MAX_MESSAGE_LENGTH = 28000
+    MAX_MESSAGE_LENGTH = 32000
     _ACK_EMOJI = '👀'
     _OK_EMOJI = '✅'
     _FAIL_EMOJI = '❌'
@@ -198,6 +200,10 @@ class NextcloudTalkAdapter(BasePlatformAdapter):
                         await asyncio.sleep(0.02)
                     raise ExecutionUncertain('native_lifecycle_unsettled')
                 await asyncio.sleep(0.02)
+            if (state.outcome in (ProcessingOutcome.SUCCESS, ProcessingOutcome.FAILURE)
+                    and state.final_failed and not state.failed and
+                    not state.inflight and not execution.cancellation.is_set()):
+                raise FinalDeliveryFailed('native_final_delivery_unconfirmed')
             if (state.outcome != ProcessingOutcome.SUCCESS or state.failed or
                     not state.final_receipts or execution.cancellation.is_set()):
                 raise ExecutionUncertain('native_completion_without_final_receipt')
@@ -244,13 +250,31 @@ class NextcloudTalkAdapter(BasePlatformAdapter):
         finally:
             self._status_reactions.pop((event.source.chat_id, event.message_id), None)
 
+    async def send_final_ledgered(self, event, session_key, text_content, metadata, *,
+                                  reply_to, is_ephemeral_response=False):
+        # Own this final exclusively in the Talk ledger. The generic gateway
+        # ledger can redeliver failed rows on startup, unsafe after a lost POST.
+        state = _SETTLEMENT.get()
+        if state is None or state is not self._settlements.get(id(event)) or state.final_failed:
+            raise ExecutionUncertain('native_final_scope_missing')
+        result = await self._send_text(event.source.chat_id, text_content, reply_to,
+                                       dict(metadata or {}, notify=True), settled_final=True)
+        if not result.success and result.error == 'native_delivery_uncertain':
+            # This specific hook runs after handler return. A failed lifecycle
+            # with no such proof (timeout, handler error, empty result) fences.
+            state.final_failed = True
+        return result, self
+
     def _send_retry_is_final(self, result):
         # All native failures are terminal: plain-text fallback is also a second POST.
         return not result.success
 
     async def send(self, chat_id, content, reply_to=None, metadata=None):
+        return await self._send_text(chat_id, content, reply_to, metadata, settled_final=False)
+
+    async def _send_text(self, chat_id, content, reply_to, metadata, *, settled_final):
         state = _SETTLEMENT.get()
-        if self._draining or not self._running or state is not None and state.fenced:
+        if self._draining or not self._running or state is not None and (state.fenced or state.final_failed):
             return SendResult(success=False, error='native_delivery_fenced', retryable=False)
         if reply_to is not None and (not isinstance(reply_to, str) or
                                     not re.fullmatch(r'[1-9][0-9]{0,19}', reply_to)):
@@ -285,7 +309,7 @@ class NextcloudTalkAdapter(BasePlatformAdapter):
                 state.final_receipts.append(receipt['message_id'])
             return SendResult(success=True, message_id=receipt['message_id'])
         except Exception:  # noqa: BLE001 - no transport exception permits replay
-            if state:
+            if state and not settled_final:
                 state.failed = True
             return SendResult(success=False, error='native_delivery_uncertain', retryable=False)
         finally:

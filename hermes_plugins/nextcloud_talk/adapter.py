@@ -69,7 +69,7 @@ except Exception:  # pragma: no cover - lets this repo test without Hermes insta
             self._platform_event_handler = handler
 
 
-MAX_MESSAGE_LENGTH = 30000
+MAX_MESSAGE_LENGTH = 32000
 
 
 def _env(name: str) -> str:
@@ -184,7 +184,8 @@ async def _standalone_send(
     if media_files:
         return {"error": "Nextcloud Talk bridge cron delivery currently supports text messages only"}
 
-    text = (message or "")[:MAX_MESSAGE_LENGTH]
+    # The bridge reserves and splits the complete logical message.
+    text = message or ""
     payload = {
         "room_token": room_token,
         "message": text,
@@ -194,7 +195,7 @@ async def _standalone_send(
         payload["thread_id"] = thread_id
     req = urllib.request.Request(
         endpoint,
-        data=json.dumps(payload).encode("utf-8"),
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
         method="POST",
     )
     req.add_header("Content-Type", "application/json")
@@ -265,6 +266,10 @@ class NextcloudTalkCronAdapter(BasePlatformAdapter):
         if result.get("success"):
             return SendResult(success=True, message_id=str(result.get("message_id") or ""))
         return SendResult(success=False, error=str(result.get("error") or "Nextcloud Talk delivery failed"))
+
+    def _send_retry_is_final(self, result):
+        # A failed /deliver response can mask an accepted message.
+        return not result.success
 
     async def send_typing(self, chat_id: str, metadata: dict[str, Any] | None = None) -> None:
         return None

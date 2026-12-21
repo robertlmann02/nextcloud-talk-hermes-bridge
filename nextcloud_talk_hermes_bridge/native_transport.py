@@ -17,10 +17,10 @@ from .job_queue import StateConflict, create_worker_pool
 from .native_commands import classify_native_command
 from .native_config import NativeConfig
 from .permissions import PermissionPolicy
-from .runtime import BridgeRuntime, ExecutionUncertain, current_execution
+from .runtime import BridgeRuntime, ExecutionUncertain, current_execution, send_parts
 from .security import RateLimiter, SecurityError, validated_content_length, verify_talk_hmac
 from .server import BoundedHTTPServer
-from .talk_client import PrivateTalkClient, TransportError
+from .talk_client import PrivateTalkClient, TALK_MESSAGE_LIMIT, TransportError
 
 
 def ignored_notification(payload, policy):
@@ -244,7 +244,7 @@ class NativeTransport:
         if (not isinstance(room, str) or room not in self.policy.rooms or
                 room in self.policy.denied_rooms or self.policy.routes.get(room, {}).get('deny')):
             raise PermissionError('native_outbound_room_denied')
-        if not isinstance(message, str) or not message.strip() or len(message) > 28000:
+        if not isinstance(message, str) or not message.strip():
             raise ValueError('native_outbound_text_invalid')
         if type(reply_to) is not int or reply_to < 0:
             raise ValueError('native_reply_invalid')
@@ -258,21 +258,23 @@ class NativeTransport:
         runtime = self.runtime
         if runtime is None:
             raise ExecutionUncertain('native_runtime_closed')
+        if len(message) > max(TALK_MESSAGE_LIMIT, runtime.settings.output_max_chars):
+            raise ValueError('native_outbound_text_invalid')
         key = 'native:' + (delivery_id or uuid.uuid4().hex)
         descriptor = {'room': room, 'message': message, 'reply_to': reply_to,
                       'thread_id': thread_id, 'thread_title': thread_title, 'silent': silent}
         reservation = runtime.queue.reserve_delivery(key, descriptor,
                                                      job_id=execution.job_id if execution else None)
         if not reservation['created']:
-            # The existing ledger does not retain the remote positive ID. Never manufacture it.
             raise ExecutionUncertain('native_delivery_already_reserved')
         actor = execution.decision.actor_id if execution else 'native'
         scope = Scope(actor, room, self.config.owner_username, execution.job_id if execution else key)
-        try:
-            client = self.client_factory(scope)
-            reference = hashlib.sha256(key.encode()).hexdigest()
+
+        def send(part, reference):
+            if execution and execution.cancellation.is_set():
+                raise ExecutionUncertain('native_delivery_scope_cancelled')
             try:
-                receipt = client.post(message, reply_to=reply_to, reference_id=reference,
+                receipt = client.post(part, reply_to=reply_to, reference_id=reference,
                                       thread_id=thread_id, thread_title=thread_title, silent=silent)
             except TransportError as error:
                 if (str(error) not in {'post_receipt_unconfirmed', 'transport_unconfirmed'} or
@@ -280,12 +282,19 @@ class NativeTransport:
                     raise
                 # Some Talk servers return data:null after accepting the POST.
                 # Only read back this exact reference. Never perform a second POST.
-                receipt = client.resolve_post_receipt(reference, message)
+                receipt = client.resolve_post_receipt(reference, part)
             mid = receipt.get('message_id') if isinstance(receipt, dict) else None
             if type(mid) not in (str, int) or not re.fullmatch(r'[1-9][0-9]{0,18}', str(mid)):
                 raise ExecutionUncertain('native_delivery_receipt_missing')
-            runtime.queue.mark_delivery_sent(key)
-            return {'message_id': str(mid)}
+            return {'message_id': str(mid), 'ok': True}
+
+        try:
+            client = self.client_factory(scope)
+            result = send_parts(message, key, send, ledger=runtime.queue,
+                                job_id=execution.job_id if execution else None,
+                                reference_id=hashlib.sha256(key.encode()).hexdigest())
+            runtime.queue.mark_delivery_sent(key, remote_id=result['message_id'])
+            return {'message_id': result['message_id']}
         except Exception:  # noqa: BLE001 - a missing receipt is always ambiguous
             runtime.queue.mark_delivery_ambiguous(key)
             raise ExecutionUncertain('native_delivery_uncertain') from None

@@ -32,16 +32,17 @@ from .talk_media_resolve import describe_talk_image_for_vision
 from .talk_document_resolve import describe_talk_pdf_for_hermes
 from .config import BridgeSettings
 from .hermes_client import HermesClient
-from .runtime import BridgeRuntime, current_execution, ExecutionUncertain
+from .runtime import BridgeRuntime, current_execution, ExecutionUncertain, send_parts
 from .server import BoundedHTTPServer
 from .events import parse_json_body
 from .security import SecurityError, validated_content_length, authorize_lifecycle, verify_bearer, RateLimiter
-from .job_queue import QueueFull, StateConflict
+from .job_queue import FinalDeliveryFailed, QueueFull, StateConflict
+from .talk_client import TALK_MESSAGE_LIMIT, post_response_limit
 from .logging_config import configure_logging, configure_private_content_logging
 
 APP_NAME = os.environ.get("TALK_BRIDGE_APP_NAME", "nextcloud-talk-hermes-bridge")
 APP_ID = os.environ.get("APP_ID", "hermes_talk_bridge")
-APP_VERSION = os.environ.get("APP_VERSION", "1.1.0")
+APP_VERSION = os.environ.get("APP_VERSION", "1.1.1")
 SECRET = os.environ.get("TALK_BOT_SECRET") or os.environ.get("APP_SECRET") or ""
 DELIVER_SECRET = os.environ.get("TALK_DELIVER_SECRET") or os.environ.get("HERMES_TALK_DELIVER_SECRET") or ""
 NEXTCLOUD_URL = os.environ.get("NEXTCLOUD_URL", "http://nextcloud.local").rstrip("/")
@@ -883,7 +884,7 @@ def clean(out: str) -> str:
     )
     lines = []
     skip_query = False
-    for line in out.splitlines():
+    for line in out.splitlines(keepends=True):
         s = line.strip()
         if s.startswith("Query:"):
             skip_query = True
@@ -893,7 +894,7 @@ def clean(out: str) -> str:
                 skip_query = False
             else:
                 continue
-        if not s or s.startswith(noise):
+        if s.startswith(noise):
             continue
         if "session_id:" in s:
             continue
@@ -901,11 +902,8 @@ def clean(out: str) -> str:
             continue
         if "tools ·" in s or "skills ·" in s or "commits behind" in s:
             continue
-        lines.append(s)
-    text = "\n".join(lines).strip()
-    if len(text) > 6000:
-        text = text[-6000:]
-    return text[:6000].strip()
+        lines.append(line)
+    return "".join(lines).strip()
 
 
 def _persona_system_prompt_enabled() -> bool:
@@ -1057,6 +1055,19 @@ def post(
 ) -> int | None:
     if _message_result is not None:
         _message_result.clear()
+    # Direct non-job callers (e.g. control notices) have no durable ledger.
+    # Keep the same transport ceiling and never retry an uncertain part.
+    if len(message) > TALK_MESSAGE_LIMIT:
+        def send_part(part, reference):
+            return deliver_part(token, part, reply_to=reply_to, thread_title=thread_title,
+                                thread_id=thread_id, silent=silent, reference_id=reference)
+        try:
+            result = send_parts(message, 'post:' + (reference_id or secrets.token_hex(32)), send_part)
+        except Exception:
+            return None
+        if _message_result is not None and result.get('message_id'):
+            _message_result['message_id'] = result['message_id']
+        return result['post_status']
     secret = talk_bot_secret()
     if not secret:
         log("missing TALK_BOT_SECRET/APP_SECRET; cannot post bot message")
@@ -1089,9 +1100,10 @@ def post(
         req.add_header("X-Nextcloud-Talk-Bot-Random", rnd)
         req.add_header("X-Nextcloud-Talk-Bot-Signature", sig)
         with urllib.request.urlopen(req, timeout=60) as resp:
-            body = resp.read(65537).decode("utf-8", "replace")
+            cap = post_response_limit(message)
+            body = resp.read(cap + 1).decode("utf-8", "replace")
             log(f"posted status={resp.status} body={body[:120]!r}")
-            if _message_result is not None and resp.status in {200, 201} and len(body.encode("utf-8")) <= 65536:
+            if _message_result is not None and resp.status in {200, 201} and len(body.encode("utf-8")) <= cap:
                 try:
                     parsed = json.loads(body)
                     ocs = parsed.get("ocs") if isinstance(parsed, dict) else None
@@ -1185,31 +1197,45 @@ def deliver(
     you mean by that?" can see the proactive assistant turn.
     """
     token = (token or "").strip()
-    message = (message or "").strip()
+    message = message or ""
     actor = (actor or "Proactive delivery").strip()
     if not token:
         return {"ok": False, "error": "missing room_token"}
-    if not message:
+    if not message.strip():
         return {"ok": False, "error": "missing message"}
     log(f"proactive delivery requested token={token} actor={actor!r} message={message[:250]!r}")
-    status = post(
-        token,
-        message,
-        reply_to,
-        thread_title=thread_title,
-        thread_id=thread_id,
-        silent=silent,
-        reference_id=reference_id,
-    )
-    if status is None:
+    options = dict(reply_to=reply_to, thread_title=thread_title, thread_id=thread_id, silent=silent)
+    if len(message) > TALK_MESSAGE_LIMIT:
+        try:
+            result = send_parts(message, 'outbound:' + (reference_id or secrets.token_hex(32)),
+                                lambda part, ref: deliver_part(token, part, reference_id=ref, **options))
+        except Exception:
+            return {"ok": False, "error": "delivery uncertain"}
+    else:
+        result = deliver_part(token, message, reference_id=reference_id, _capture=False, **options)
+    if result['ok']:
+        record_delivery(token, message)
+    return result
+
+
+def deliver_part(token, message, *, actor=None, reply_to=0, thread_title='', thread_id=0,
+                 silent=False, reference_id='', _capture=True):
+    receipt = {}
+    fields = {'_message_result': receipt} if _capture else {}
+    status = post(token, message, reply_to, thread_title=thread_title, thread_id=thread_id,
+                  silent=silent, reference_id=reference_id, **fields)
+    if status not in {200, 201}:
         return {"ok": False, "error": "post failed"}
+    return {"ok": True, "status": "delivered", "room_token": token, "post_status": status, **receipt}
+
+
+def record_delivery(token, message, *, actor=None):
     namespace = os.environ.get("TALK_MEMORY_NAMESPACE", HERMES_PROFILE or "default")
     append_turn(token, "assistant", ASSISTANT_NAME, message, 0, app_name=APP_NAME)
     try:
         sync_local_memory_message(token, "assistant", ASSISTANT_NAME, message, namespace=namespace)
     except Exception as e:
         log(f"proactive memory sync failed after successful post: {e!r}")
-    return {"ok": True, "status": "delivered", "room_token": token, "post_status": status}
 
 
 def _post_final(token: str, message: str, reply_to: int = 0):
@@ -1229,16 +1255,24 @@ def _post_final(token: str, message: str, reply_to: int = 0):
         if receipt and receipt["state"] == "sent":
             return 201
         raise ExecutionUncertain("reply_delivery_unconfirmed")
-    result = {}
-    if (execution.delivery_id or execution.job_id).startswith("team:") and execution.cancellation.is_set():
-        raise InterruptedError("team_reply_cancelled")
-    status = post(token, message, reply_to, reference_id=hashlib.sha256(key.encode()).hexdigest(),
-                  _message_result=result)
-    if status not in {200, 201}:
+
+    def send(part, reference):
+        if execution.cancellation.is_set():
+            raise InterruptedError("reply_cancelled")
+        result = {}
+        status = post(token, part, reply_to, reference_id=reference, _message_result=result)
+        return dict(result, ok=status in {200, 201}, post_status=status)
+
+    try:
+        result = send_parts(message, key, send, ledger=ledger, job_id=execution.job_id,
+                            reference_id=hashlib.sha256(key.encode()).hexdigest())
+        ledger.mark_delivery_sent(key, remote_id=str(result.get("message_id") or ""))
+        return result['post_status']
+    except Exception:
         ledger.mark_delivery_ambiguous(key)
-        raise ExecutionUncertain("reply_delivery_unconfirmed")
-    ledger.mark_delivery_sent(key, remote_id=str(result.get("message_id") or ""))
-    return status
+        if execution.cancellation.is_set() or execution.delivery_id:
+            raise ExecutionUncertain("reply_delivery_unconfirmed") from None
+        raise FinalDeliveryFailed("reply_delivery_unconfirmed") from None
 
 
 def resolve_callback(event: dict, runtime) -> bool:
@@ -1439,7 +1473,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/hook" and not verify(self.headers, raw):
             self._write_json(401, {"error": "unauthorized"}); return
         try:
-            payload = parse_json_body(raw, max_bytes=self._settings().max_request_bytes)
+            settings = self._settings()
+            payload = parse_json_body(raw, max_bytes=settings.max_request_bytes,
+                                      max_string=max(65536, settings.output_max_chars) if path == '/deliver' else 65536)
         except SecurityError:
             self._write_json(400, {"ok": False, "error": "invalid json"}); return
         runtime = self._runtime()

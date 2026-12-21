@@ -62,7 +62,7 @@ Secure mode, exact user/room allowlists, and `TALK_USER_ISOLATION=1` are default
 | `TALK_HTTP_MAX_CONNECTIONS` | `16` | Bounded accepted connections. |
 | `TALK_HTTP_TIMEOUT` | `15` | HTTP socket timeout, seconds. |
 | `TALK_RATE_LIMIT_PER_MINUTE` | `60` | Peer-address admission rate; review proxy topology. |
-| `TALK_OUTPUT_MAX_CHARS` | `262144` | Bounded transport capture setting; byte-oriented output tails. Final Talk reply cleanup is separately capped at 6000 characters. |
+| `TALK_OUTPUT_MAX_CHARS` | `262144` | Bounded transport capture setting; byte-oriented output tails. Long replies are sent in order in messages of up to 32,000 characters. This does not restore output already discarded by the capture limit. |
 | `TALK_BRIDGE_SOFT_TIMEOUT` | `180` | First background notice, seconds. |
 | `TALK_BRIDGE_HARD_TIMEOUT` | `86400` | Request ceiling, seconds. |
 | `TALK_BRIDGE_BACKGROUND_HEARTBEAT` | `180` | Subsequent progress interval, seconds. |

@@ -21,6 +21,14 @@ import xml.etree.ElementTree as ET
 
 from .artifacts import Scope
 
+TALK_MESSAGE_LIMIT = 32_000
+
+
+def post_response_limit(message):
+    # OCS can echo a full part as JSON surrogate pairs plus metadata. Keep
+    # the original small-response limit for short notices/approval prompts.
+    return max(65536, 16384 + 12 * len(message))
+
 
 class TransportError(RuntimeError):
     def __init__(self, reason, status=None):
@@ -163,7 +171,7 @@ class PrivateTalkClient:
         """
         if (not isinstance(reference_id, str) or
                 re.fullmatch(r'[A-Za-z0-9_-]{16,128}', reference_id) is None or
-                not isinstance(message, str) or not message or len(message) > 28000):
+                not isinstance(message, str) or not message or len(message) > TALK_MESSAGE_LIMIT):
             raise TransportError('receipt_fields_invalid')
         url = (self._base + '/ocs/v2.php/apps/spreed/api/v1/chat/' + self._room
                + '?format=json&lookIntoFuture=0&limit=100')
@@ -209,7 +217,7 @@ class PrivateTalkClient:
         return {'ok': True}
 
     def post(self, message, *, reply_to=0, thread_title='', thread_id=0, silent=False, reference_id=''):
-        if not isinstance(message, str) or not message or len(message) > 28000:
+        if not isinstance(message, str) or not message or len(message) > TALK_MESSAGE_LIMIT:
             raise TransportError('message_invalid')
         if (type(reply_to) is not int or type(thread_id) is not int or reply_to < 0 or thread_id < 0 or
             type(silent) is not bool or not isinstance(thread_title, str) or len(thread_title) > 200 or
@@ -228,13 +236,14 @@ class PrivateTalkClient:
             fields['referenceId'] = reference_id
         random = secrets.token_hex(32)
         signature = hmac.new(self._secret.encode(), (random + message).encode(), hashlib.sha256).hexdigest()
+        cap = post_response_limit(message)
         body = self._request('POST', self._base + '/ocs/v2.php/apps/spreed/api/v1/bot/' + self._room + '/message',
                              urllib.parse.urlencode(fields).encode(),
                              {'OCS-APIRequest': 'true', 'Accept': 'application/json',
                               'Content-Type': 'application/x-www-form-urlencoded',
                               'X-Nextcloud-Talk-Bot-Random': random,
-                              'X-Nextcloud-Talk-Bot-Signature': signature})
-        data = parse_ocs(body)
+                              'X-Nextcloud-Talk-Bot-Signature': signature}, cap=cap)
+        data = parse_ocs(body, max_bytes=cap)
         receipt_id = data.get('id') if isinstance(data, dict) else None
         if (type(receipt_id) not in (int, str) or
             re.fullmatch(r'[1-9][0-9]{0,18}', str(receipt_id)) is None):

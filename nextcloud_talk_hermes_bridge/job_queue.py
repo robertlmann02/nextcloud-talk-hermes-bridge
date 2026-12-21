@@ -24,6 +24,14 @@ class QueueFull(RuntimeError):
     pass
 
 
+# Positive settlement evidence, written only by the typed final-failure path.
+_SETTLED_RESULT = '{"execution":"settled"}'
+
+
+class FinalDeliveryFailed(RuntimeError):
+    """Execution is settled; only final delivery requires review. Never retry."""
+
+
 class StateConflict(RuntimeError):
     pass
 
@@ -148,9 +156,11 @@ class SQLiteJobQueue:
             row = conn.execute('''SELECT j.* FROM jobs j
                 WHERE j.state='queued' AND j.needs_review=0 AND j.available_at<=? AND NOT EXISTS
                 (SELECT 1 FROM jobs earlier WHERE earlier.room_id=j.room_id
-                 AND (earlier.needs_review=1 OR
+                 AND ((earlier.needs_review=1 AND NOT
+                       (earlier.state='failed' AND earlier.error IS 'final_delivery_unconfirmed'
+                        AND earlier.result IS ?)) OR
                       (earlier.sequence<j.sequence AND earlier.state IN ('queued','running'))))
-                ORDER BY j.sequence LIMIT 1''', (now,)).fetchone()
+                ORDER BY j.sequence LIMIT 1''', (now, _SETTLED_RESULT)).fetchone()
             if row is None:
                 return None
             conn.execute("""UPDATE jobs SET state='running',worker_id=?,started_at=?,updated_at=?,
@@ -174,6 +184,17 @@ class SQLiteJobQueue:
                          (encoded, now, now, job_id))
         self._wake.set()
         return self.get(job_id)
+
+    def fail_final_delivery(self, job_id, worker_id):
+        # Keep review/retention protection, but record positive settlement
+        # atomically. Neither exception strings nor old receipts prove it.
+        now = self.clock()
+        with self.db.transaction() as conn:
+            self._running(conn, job_id, worker_id)
+            conn.execute('''UPDATE jobs SET state='failed',error='final_delivery_unconfirmed',
+                needs_review=1,result=?,finished_at=?,updated_at=?,
+                worker_id=NULL WHERE id=?''', (_SETTLED_RESULT, now, now, job_id))
+        self._wake.set()
 
     def fail(self, job_id, error='execution failed', *, retryable=False, ambiguous=False, worker_id=None):
         # Persist only a bounded diagnostic code; callers must not supply secrets.
@@ -449,6 +470,8 @@ class WorkerPool:
                         self.queue.acknowledge_cancel(job['id'], worker_id=worker_id)
                         continue
                     result = self.handler(job, token)
+                except FinalDeliveryFailed:
+                    self.queue.fail_final_delivery(job['id'], worker_id)
                 except Exception:
                     # Never infer retry safety from arbitrary handler errors.
                     if self._stop.is_set():

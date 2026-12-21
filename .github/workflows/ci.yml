@@ -50,7 +50,7 @@ jobs:
           migrations = importlib.resources.files('nextcloud_talk_hermes_bridge').joinpath('migrations')
           assert migrations.joinpath('__init__.py').read_text()
           dist = importlib.metadata.distribution('nextcloud-talk-hermes-bridge')
-          assert dist.version == '1.1.0'
+          assert dist.version == '1.1.1'
           assert not dist.requires
           print('Installed-wheel imports and plugin/migration resources verified')
           PY

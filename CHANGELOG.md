@@ -3,6 +3,13 @@
 Changes are grouped by version and category. Historical entries describe the
 behavior at that version; later entries may change defaults or replace workflows.
 
+## 1.1.1
+
+### Fixed
+
+- Keep the beginning of long replies and send responses over 32,000 characters in ordered Talk messages.
+- Let later messages proceed when execution has finished but the final reply could not be confirmed. Do not replay the task or automatically resend an uncertain delivery. Unresolved execution still requires review.
+
 ## 1.1.0
 
 ### Added

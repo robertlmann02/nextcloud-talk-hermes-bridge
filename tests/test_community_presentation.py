@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class CommunityPresentationTests(unittest.TestCase):
     def test_identity_and_version(self):
         project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
-        self.assertEqual(project["version"], "1.1.0")
+        self.assertEqual(project["version"], "1.1.1")
         self.assertEqual(project["license"], "MIT")
         self.assertIn({"name": "MannIndustries"}, project["maintainers"])
         self.assertIn({"name": "Robert Mann"}, project["authors"])
@@ -35,7 +35,7 @@ class CommunityPresentationTests(unittest.TestCase):
         for section in ["Added", "Changed", "Fixed", "Security"]:
             self.assertIn("### " + section, text)
         self.assertIn("## 0.1.4 - 2026-06-17", text)
-        self.assertIn("## 1.1.0", text)
+        self.assertIn("## 1.1.1", text)
 
     def test_distribution_boundaries_are_explicit(self):
         text = (ROOT / "EXAPP_SUBMISSION.md").read_text()

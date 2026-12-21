@@ -25,11 +25,11 @@ on your shell's current directory or `PYTHONPATH` can hide this missing dependen
 and is not an installed gateway dependency.
 
 The manifest uses the installed Hermes extension's supported
-`python_dependencies` list, with `nextcloud-talk-hermes-bridge==1.1.0`. This is a
+`python_dependencies` list, with `nextcloud-talk-hermes-bridge==1.1.1`. This is a
 shared declaration for the dual-mode plugin; Hermes does not support conditional
 per-mode Python requirements there. The exact pin is deliberate: compatibility
 with another release must be verified before widening it. **An older distribution
-with the same 1.1.0 label may not contain the native implementation.** Version
+with the 1.1.0 label may not contain the native implementation.** Version
 metadata alone is insufficient. Do not assume an index release contains this
 source tree, or treat successful file copying as a complete native installation.
 

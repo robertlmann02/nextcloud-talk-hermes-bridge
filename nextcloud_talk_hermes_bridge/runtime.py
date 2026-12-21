@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import fcntl
 import hashlib
 import json
+from inspect import getattr_static
 import os
 from pathlib import Path
 import threading
@@ -25,6 +26,7 @@ from .events import event_key, stable_actor, validate_event
 from .job_queue import SQLiteJobQueue, create_worker_pool
 from .permissions import PermissionDecision, PermissionPolicy
 from .security import SecurityError
+from .talk_client import TALK_MESSAGE_LIMIT
 
 
 @dataclass(frozen=True)
@@ -49,6 +51,38 @@ def current_execution() -> ExecutionContext | None:
 
 class ExecutionUncertain(RuntimeError):
     """The action or external receipt cannot safely be repeated automatically."""
+
+
+def send_parts(message, key, send, *, ledger=None, job_id=None, reference_id=''):
+    """Send serially under an already reserved logical ID, stopping on uncertainty.
+
+    The root binds the entire text and options, including the unsent suffix.
+    Child keys live outside caller-controlled ID namespaces. No continuation
+    from an existing reservation, even if an earlier part was confirmed.
+    """
+    if not message:
+        raise ValueError('empty_delivery')
+    multipart = len(message) > TALK_MESSAGE_LIMIT
+    root = hashlib.sha256(key.encode()).hexdigest()
+    for index, start in enumerate(range(0, len(message), TALK_MESSAGE_LIMIT), 1):
+        part = message[start:start + TALK_MESSAGE_LIMIT]
+        child = f'part:{root}:{index}'
+        reference = hashlib.sha256(child.encode()).hexdigest() if multipart else reference_id
+        if multipart and ledger is not None:
+            reservation = ledger.reserve_delivery(child, {'message': part, 'reference_id': reference}, job_id=job_id)
+            if not reservation['created']:
+                raise ExecutionUncertain('part_already_reserved')
+        try:
+            result = send(part, reference)
+            if not result.get('ok'):
+                raise ExecutionUncertain('post_unconfirmed')
+            if multipart and ledger is not None:
+                ledger.mark_delivery_sent(child, remote_id=result.get('message_id'))
+        except Exception:
+            if multipart and ledger is not None:
+                ledger.mark_delivery_ambiguous(child)
+            raise
+    return result
 
 
 class _ArtifactLedger:
@@ -426,7 +460,7 @@ class BridgeRuntime:
             return {"ok": False, "error": "missing room_token"}
         if not message.strip():
             return {"ok": False, "error": "missing message"}
-        if len(token) > 512 or len(message) > 65536:
+        if len(token) > 512 or len(message) > max(65536, self.settings.output_max_chars):
             return {"ok": False, "error": "delivery size limit"}
         if token in self.policy.denied_rooms or (self.policy.rooms and token not in self.policy.rooms):
             return {"ok": False, "error": "room not authorized"}
@@ -445,9 +479,27 @@ class BridgeRuntime:
             state = existing["state"]
             return {"ok": state == "sent", "status": state, "duplicate": True}
         try:
-            result = self.adapter.deliver(token, message, **kwargs)
+            separate_context = False
+            if len(message) > TALK_MESSAGE_LIMIT:
+                # The built-in adapter records one logical turn only after all
+                # parts succeed. Other adapters can use their normal sender.
+                separate_context = getattr_static(self.adapter, 'deliver_part', None) is not None
+                sender = self.adapter.deliver_part if separate_context else self.adapter.deliver
+
+                def send(part, reference):
+                    return sender(token, part, **dict(kwargs, reference_id=reference))
+                result = send_parts(message, key, send, ledger=self.queue)
+            else:
+                if delivery_id and not kwargs.get('reference_id'):
+                    kwargs['reference_id'] = hashlib.sha256(key.encode()).hexdigest()
+                result = self.adapter.deliver(token, message, **kwargs)
             if result.get("ok"):
-                self.queue.mark_delivery_sent(key)
+                self.queue.mark_delivery_sent(key, remote_id=result.get('message_id'))
+                if separate_context:
+                    try:
+                        self.adapter.record_delivery(token, message)
+                    except Exception:
+                        result['context_synced'] = False
             else:
                 self.queue.mark_delivery_ambiguous(key)
             return result
