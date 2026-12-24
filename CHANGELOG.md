@@ -3,6 +3,16 @@
 Changes are grouped by version and category. Historical entries describe the
 behavior at that version; later entries may change defaults or replace workflows.
 
+## 1.1.3
+
+### Fixed
+
+- Preserve code in quoted messages and keep formatted reset examples from clearing a conversation.
+- Stop before waiting for approval if Talk does not confirm delivery of the approval card.
+- Apply the same delivery checks to short and multipart proactive posts. Stop at the first unconfirmed part and record the message in history only after every part succeeds.
+- Keep scheduling requests and progress questions from starting Team Mode assignments. Recognize requests to draft social status updates as writing tasks.
+- Show rejected assignments as failed, distinguish uncertain submissions from rejections and include assignment IDs so users can check progress.
+
 ## 1.1.2
 
 ### Fixed
