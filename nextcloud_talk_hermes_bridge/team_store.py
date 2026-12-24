@@ -28,6 +28,8 @@ class TeamStore:
             id TEXT PRIMARY KEY, scope TEXT NOT NULL, actor TEXT NOT NULL,
             kind TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL,
             state TEXT NOT NULL, external_id TEXT NOT NULL DEFAULT '', created REAL NOT NULL)''')
+        self.db.execute('''CREATE TABLE IF NOT EXISTS instruction_events (
+            scope TEXT NOT NULL, event_key TEXT NOT NULL, PRIMARY KEY(scope,event_key))''')
         # A crashed approval cannot be silently replayed into provider storage.
         self.db.execute("UPDATE owner_knowledge SET state='needs_review' WHERE state='pending'")
         self.db.commit()
@@ -37,10 +39,18 @@ class TeamStore:
             return [dict(row) for row in self.db.execute(
                 'SELECT * FROM owner_knowledge WHERE scope=? ORDER BY created,id', (scope.key,))]
 
-    def add_knowledge(self, scope, kind, role, content):
+    def _claim_instruction(self, scope, event_key):
+        # Commit with the mutation, including no-op writes of the current value.
+        # Keep receipts independent of removed or superseded preferences.
+        return self.db.execute('INSERT OR IGNORE INTO instruction_events VALUES (?,?)',
+                               (scope.key, event_key)).rowcount == 1
+
+    def add_knowledge(self, scope, kind, role, content, *, event_key=None):
         if kind not in {'fact', 'instruction'} or not isinstance(content, str) or not content.strip() or len(content) > (8000 if kind == 'fact' else 2000):
             raise ValueError('team_knowledge_size_or_kind')
         with self.lock, self.db:
+            if kind == 'instruction' and event_key and not self._claim_instruction(scope, event_key):
+                return None, True
             rows = self.knowledge(scope)
             old = next((r for r in rows if (r['kind'], r['role'], r['content']) == (kind, role, content)
                         and r['state'] != 'removed'), None)
@@ -67,12 +77,15 @@ class TeamStore:
             if cursor.rowcount != 1:
                 raise PermissionError('team_knowledge_not_found_or_denied')
 
-    def forget_instruction(self, scope, key):
+    def forget_instruction(self, scope, key, *, event_key=None):
         with self.lock, self.db:
+            if event_key and not self._claim_instruction(scope, event_key):
+                return False
             cursor = self.db.execute("UPDATE owner_knowledge SET state='removed' WHERE scope=? AND id=? AND kind='instruction'",
                                     (scope.key, key))
             if cursor.rowcount != 1:
                 raise PermissionError('team_knowledge_not_found_or_denied')
+            return True
 
     def standing_instruction(self, scope, role):
         return '\n'.join(r['content'] for r in self.knowledge(scope)

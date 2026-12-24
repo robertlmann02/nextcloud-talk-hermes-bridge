@@ -9,7 +9,7 @@ import traceback
 import uuid
 import threading
 from urllib.parse import urlsplit
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from typing import Any
 
 
@@ -31,7 +31,7 @@ class NativeWireBudget:
         self.payload_sizes = []
         self.output_caps = []
 
-    def admit(self, request, *, asynchronous=False):
+    def admit(self, request, *, byte_stream, asynchronous=False):
         # These are the only direct provider wires admitted by resolve_provider.
         path = request.url.path.rstrip('/')
         try:
@@ -60,11 +60,10 @@ class NativeWireBudget:
             # Responses-native cap explicitly rather than silently accepting an
             # uncapped request. Unsupported servers fail closed, never retry.
             if isinstance(body, dict) and path.endswith('/responses') and cap is None:
-                import httpx
                 body['max_output_tokens'] = self.max_tokens
                 encoded = json.dumps(body, ensure_ascii=True).encode()
                 request._content = encoded
-                request.stream = httpx.ByteStream(encoded)
+                request.stream = byte_stream(encoded)
                 request.headers['content-length'] = str(len(encoded))
                 cap = self.max_tokens
             caps = [body[k] for k in ('max_completion_tokens', 'max_output_tokens', 'max_tokens') if k in body]
@@ -91,18 +90,42 @@ class NativeWireBudget:
 
     @contextmanager
     def installed(self, *, retain_until_exit=False):
-        import httpx
+        from importlib import import_module
+        from importlib.util import find_spec
+
+        # SDK defaults and explicit clients can use different backends in the
+        # same worker. Only absence is optional; a broken import must abort.
+        with ExitStack() as restore:
+            backends = [import_module(name) for name in ('httpx', 'httpx2') if find_spec(name) is not None]
+            if not backends:
+                raise RuntimeError('No native HTTPX transport available')
+            for backend in backends:
+                self._install_backend(backend, restore)
+            if retain_until_exit:
+                # Keep both fences through late daemon sends, but only after
+                # successful installation of every available transport.
+                restore.pop_all()
+            yield self
+
+    def _install_backend(self, httpx, restore):
         import inspect
         # Fail closed if HTTPX changes the exact single-wire seam. This covers
         # SDK-internal retries as well as native _StreamingCall retries.
         names = ('self', 'request')
-        if (tuple(inspect.signature(httpx.Client._send_single_request).parameters) != names
-                or tuple(inspect.signature(httpx.AsyncClient._send_single_request).parameters) != names):
+        try:
+            sync, asynchronous = httpx.Client._send_single_request, httpx.AsyncClient._send_single_request
+            byte_stream = httpx.ByteStream
+            supported = (tuple(inspect.signature(sync).parameters) == names
+                and tuple(inspect.signature(asynchronous).parameters) == names
+                and not inspect.iscoroutinefunction(sync) and inspect.iscoroutinefunction(asynchronous)
+                and callable(byte_stream))
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise RuntimeError('Unsupported native HTTPX transport boundary') from exc
+        if not supported:
             raise RuntimeError('Unsupported native HTTPX transport boundary')
-        sync, asynchronous = httpx.Client._send_single_request, httpx.AsyncClient._send_single_request
         budget = self
         def send(self, request):
-            model_call = budget.admit(request)
+            model_call = budget.admit(request, byte_stream=byte_stream)
             try:
                 response = sync(self, request)
             except BaseException:
@@ -116,18 +139,12 @@ class NativeWireBudget:
             return response
         async def send_async(self, request):
             # No async/auxiliary model paths have validated metering receipts.
-            budget.admit(request, asynchronous=True)
+            budget.admit(request, byte_stream=byte_stream, asynchronous=True)
             return await asynchronous(self, request)
         httpx.Client._send_single_request = send
+        restore.callback(setattr, httpx.Client, '_send_single_request', sync)
         httpx.AsyncClient._send_single_request = send_async
-        try:
-            yield self
-        finally:
-            # Dedicated one-request worker keeps the fence through interpreter
-            # exit: a late daemon warmer must not send after agent.close().
-            if not retain_until_exit:
-                httpx.Client._send_single_request = sync
-                httpx.AsyncClient._send_single_request = asynchronous
+        restore.callback(setattr, httpx.AsyncClient, '_send_single_request', asynchronous)
 
 # -I disables ambient PYTHONPATH and the cwd import path. Only this installed
 # bridge source and the explicitly operator-selected runtime are admitted.

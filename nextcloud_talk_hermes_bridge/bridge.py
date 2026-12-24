@@ -37,7 +37,7 @@ from .server import BoundedHTTPServer
 from .events import parse_json_body
 from .security import SecurityError, validated_content_length, authorize_lifecycle, verify_bearer, RateLimiter
 from .job_queue import FinalDeliveryFailed, QueueFull, StateConflict
-from .talk_client import TALK_MESSAGE_LIMIT, post_response_limit
+from .talk_client import TALK_MESSAGE_LIMIT, post_response_limit, _unique_pairs
 from .logging_config import configure_logging, configure_private_content_logging
 
 APP_NAME = os.environ.get("TALK_BRIDGE_APP_NAME", "nextcloud-talk-hermes-bridge")
@@ -242,11 +242,24 @@ def unregister_appapi_talk_bot() -> bool:
 
 
 def strip_msg(s: str) -> str:
-    """Return readable Talk message text with common mention/markup wrappers removed."""
-    text = re.sub(r"\{@[^}]+\}", "", s or "")
-    text = re.sub(r"<[^>]+>", "", text)
-    text = html.unescape(text)
-    return text.strip()
+    """Unwrap Talk formatting, leaving code and literal angle brackets alone."""
+    parts = re.split(r"(`+|~{3,})", s or "")
+    fence = None
+    for i, part in enumerate(parts):
+        if i % 2:
+            if fence is None:
+                fence = part
+            elif part == fence:
+                fence = None
+            continue
+        if fence is not None:
+            continue
+        part = re.sub(r"\{@[^{}\n]+\}", "", part)
+        # Only paired formatting wrappers, not e.g. vector<T>, <b> or x < y > z.
+        part = re.sub(r"<(strong|em|b|i|u|span|p)>([^<>]*)</\1>", r"\2", part, flags=re.I)
+        parts[i] = re.sub(r"&(?:#\d+|#x[\da-f]+|[a-z][a-z0-9]+);",
+                          lambda m: html.unescape(m.group()), part, flags=re.I)
+    return "".join(parts).strip()
 
 
 def verify(headers, raw: bytes) -> bool:
@@ -288,8 +301,11 @@ def _positive_id(value) -> int:
 def _context_text(value, limit: int) -> str:
     if not isinstance(value, str):
         return ""
-    # Decode first so encoded tags/mentions cannot bypass cleanup.
-    return strip_msg(html.unescape(value[:limit * 8]))[:limit]
+    # Retain the stricter cleanup for untrusted actor and quoted metadata;
+    # unlike the current message, it isn't a literal user instruction.
+    text = html.unescape(value[:limit * 8])
+    text = re.sub(r"\{@[^}]+\}", "", text)
+    return html.unescape(re.sub(r"<[^>]+>", "", text)).strip()[:limit]
 
 
 def _reply_metadata(obj: dict) -> dict:
@@ -727,20 +743,22 @@ def _extract_slash_command(message: str) -> tuple[str, str] | None:
     msg = strip_msg(message or "")
     commands = "help|status|memory|tools|reset|new|version|queue|features|voice|files|send|report|approve|deny|stop"
     assistant_alias = re.escape(ASSISTANT_NAME)
-    m = re.match(
-        rf"^\s*(?:(?:@?{assistant_alias}|[A-Za-z][\w .-]{{0,48}})\s+)?[!/]({commands})\b\s*(.*)$",
-        msg,
-        re.I | re.S,
+    # Never interpret an arbitrary sentence before a slash as a bot name.
+    m = re.fullmatch(
+        rf"(?:(?:@?{assistant_alias}|bridge|bot|assistant(?=[ \t]+[!/]))[ \t]+)?"
+        rf"([!/]?)({commands})(?:\s+(.*))?",
+        msg, re.I | re.S,
     )
     if not m:
-        m = re.match(
-            rf"^\s*(?:(?:@?{assistant_alias}|bridge|bot)\s+)?({commands})\b\s*(.*)$",
-            msg,
-            re.I | re.S,
-        )
-    if not m:
         return None
-    return m.group(1).lower(), (m.group(2) or "").strip()
+    prefix, command, args = m.groups()
+    command = command.lower()
+    if command in {"reset", "new"} and not prefix:
+        return None
+    # Only approval controls carry arguments (including bound request IDs).
+    if args and command not in {"approve", "deny", "stop"}:
+        return None
+    return command, (args or "").strip()
 
 
 def handle_slash_command(ev: dict, namespace: str, *, context_options: dict | None = None) -> str | None:
@@ -867,43 +885,37 @@ def _include_talk_history_in_context() -> bool:
     return not bool(RESUME_SESSION)
 
 
-def clean(out: str) -> str:
+def clean(out: str, *, quiet: bool = False) -> str:
     out = (out or "").strip()
-    if not out:
-        return ""
-    noise = (
-        "Query:",
-        "Initializing agent",
-        "Resume this session with:",
-        "Session:",
-        "Duration:",
-        "Messages:",
-        "Tool Calls:",
-        "Provider:",
-        "Model:",
-    )
-    lines = []
-    skip_query = False
-    for line in out.splitlines(keepends=True):
-        s = line.strip()
-        if s.startswith("Query:"):
-            skip_query = True
-            continue
-        if skip_query:
-            if s.startswith("Initializing agent") or s.startswith("─") or s.startswith("╭"):
-                skip_query = False
-            else:
-                continue
-        if s.startswith(noise):
-            continue
-        if "session_id:" in s:
-            continue
-        if any(ch in s for ch in "╭╰│─╮╯⠈"):
-            continue
-        if "tools ·" in s or "skills ·" in s or "commits behind" in s:
-            continue
-        lines.append(line)
-    return "".join(lines).strip()
+    if quiet or not out:
+        return out
+    # Quiet stdout is answer text. Only drop a legacy query echo when the
+    # startup delimiter is present; a Query: heading alone proves nothing.
+    lines = out.splitlines(keepends=True)
+    start, end = 0, len(lines)
+    if out.startswith("Query:"):
+        for i in range(1, end):
+            if re.fullmatch(r"Initializing agent(?:\.{3}|…)?", lines[i].strip()):
+                start = i + 1
+                break
+
+    # Keep labels, code, and box drawings in the answer, even when a legacy
+    # CLI envelope is present. Anchor statistics to a real resume footer.
+    footer = "Resume this session with:"
+    last = lines[-1].strip()
+    command = last.removeprefix(footer).strip()
+    if re.fullmatch(r"hermes\s.*--resume\b.*", command):
+        if last.startswith(footer):
+            end -= 1
+        elif end >= 2 and lines[-2].strip() == footer:
+            end -= 2
+    if not start or end == len(lines):
+        return out
+    if end < len(lines):
+        labels = ("Session:", "Duration:", "Messages:", "Tool Calls:", "Provider:", "Model:", "session_id:")
+        while end > start and lines[end - 1].strip().startswith(labels):
+            end -= 1
+    return "".join(lines[start:end]).strip() or out
 
 
 def _persona_system_prompt_enabled() -> bool:
@@ -1035,7 +1047,8 @@ def ask(message: str, actor: str, context_packet: str = "", token: str = "", rep
         if execution:
             raise ExecutionUncertain("hermes_execution_failed")
         return "I hit an internal Hermes bridge error while answering. Check private diagnostics."
-    reply = clean(result.stdout)
+    # HermesClient always uses --quiet. Even complete CLI examples are data.
+    reply = clean(result.stdout, quiet=True)
     if not reply:
         if execution:
             raise ExecutionUncertain("empty_hermes_result")
@@ -1078,7 +1091,7 @@ def post(
     # post operation, outside send(), so replyTo fallback retains this ID.
     reference_id = (reference_id or "").strip() or secrets.token_hex(32)
 
-    def send(include_reply: bool = True) -> int:
+    def send(include_reply: bool = True) -> int | None:
         rnd = secrets.token_hex(32)
         sig = hmac.new(secret.encode(), (rnd + message).encode(), hashlib.sha256).hexdigest()
         fields = {"message": message}
@@ -1101,20 +1114,31 @@ def post(
         req.add_header("X-Nextcloud-Talk-Bot-Signature", sig)
         with urllib.request.urlopen(req, timeout=60) as resp:
             cap = post_response_limit(message)
-            body = resp.read(cap + 1).decode("utf-8", "replace")
-            log(f"posted status={resp.status} body={body[:120]!r}")
-            if _message_result is not None and resp.status in {200, 201} and len(body.encode("utf-8")) <= cap:
-                try:
-                    parsed = json.loads(body)
-                    ocs = parsed.get("ocs") if isinstance(parsed, dict) else None
-                    data = ocs.get("data") if isinstance(ocs, dict) else None
-                    meta = ocs.get("meta", {}) if isinstance(ocs, dict) else {}
-                    if (isinstance(data, dict) and isinstance(meta, dict)
-                            and meta.get("statuscode", 100) in {100, 200, 201}
-                            and meta.get("status", "ok") in {"ok", "success"}):
-                        _message_result["message_id"] = _positive_id(data.get("id"))
-                except (ValueError, TypeError):
-                    pass  # Missing/unrecognized response IDs disable reaction approval.
+            body = resp.read(cap + 1)
+            log(f"posted status={resp.status}")
+            if resp.status not in {200, 201}:
+                return resp.status
+            try:
+                if len(body) > cap:
+                    raise ValueError()
+                parsed = json.loads(body.decode('utf-8-sig'), object_pairs_hook=_unique_pairs)
+                if parsed == {} and _message_result is None and resp.status == 201:
+                    return resp.status  # Legacy status-only notice caller.
+                ocs = parsed['ocs']
+                meta = ocs.get('meta', {})
+                data = ocs.get('data')
+                mid = _positive_id(data.get('id')) if isinstance(data, dict) else 0
+                if (not isinstance(meta, dict) or meta.get('status', 'ok') not in ('ok', 'success')
+                        or str(meta.get('statuscode', 100)) not in ('100', '200', '201')
+                        or not (mid or 'status' in meta or 'statuscode' in meta)):
+                    raise ValueError()
+                if _message_result is not None and mid:
+                    _message_result['message_id'] = mid
+            except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                # Receipt callers need the raw HTTP status independently of OCS.
+                if _message_result is None:
+                    return None
+                _message_result['unconfirmed'] = True
             return resp.status
 
     try:
@@ -1224,7 +1248,7 @@ def deliver_part(token, message, *, actor=None, reply_to=0, thread_title='', thr
     fields = {'_message_result': receipt} if _capture else {}
     status = post(token, message, reply_to, thread_title=thread_title, thread_id=thread_id,
                   silent=silent, reference_id=reference_id, **fields)
-    if status not in {200, 201}:
+    if status not in {200, 201} or receipt.get('unconfirmed'):
         return {"ok": False, "error": "post failed"}
     return {"ok": True, "status": "delivered", "room_token": token, "post_status": status, **receipt}
 
@@ -1261,7 +1285,7 @@ def _post_final(token: str, message: str, reply_to: int = 0):
             raise InterruptedError("reply_cancelled")
         result = {}
         status = post(token, part, reply_to, reference_id=reference, _message_result=result)
-        return dict(result, ok=status in {200, 201}, post_status=status)
+        return dict(result, ok=status in {200, 201} and not result.get('unconfirmed'), post_status=status)
 
     try:
         result = send_parts(message, key, send, ledger=ledger, job_id=execution.job_id,
@@ -1321,8 +1345,8 @@ def handle(ev: dict) -> None:
                      if execution else handle_slash_command(ev, namespace))
     if command_reply is not None:
         append_turn(ev["token"], "user", ev["actor_name"], ev["message"], ev["message_id"], app_name=APP_NAME, **history_options)
-        append_turn(ev["token"], "assistant", ASSISTANT_NAME, command_reply, 0, app_name=APP_NAME, **history_options)
-        _post_final(ev["token"], command_reply, ev["message_id"])
+        if _post_final(ev["token"], command_reply, ev["message_id"]) in {200, 201}:
+            append_turn(ev["token"], "assistant", ASSISTANT_NAME, command_reply, 0, app_name=APP_NAME, **history_options)
         return
     append_turn(ev["token"], "user", ev["actor_name"], ev["message"], ev["message_id"], app_name=APP_NAME, **history_options)
     sync_local_memory_message(
@@ -1364,9 +1388,9 @@ def handle(ev: dict) -> None:
         ev.get("actor_user_id", ""),
         ev.get("actor_id", ""),
     )
-    append_turn(ev["token"], "assistant", ASSISTANT_NAME, reply, 0, app_name=APP_NAME, **history_options)
-    sync_local_memory_message(ev["token"], "assistant", ASSISTANT_NAME, reply, namespace=namespace, **provider_options)
-    _post_final(ev["token"], reply, ev["message_id"])
+    if _post_final(ev["token"], reply, ev["message_id"]) in {200, 201}:
+        append_turn(ev["token"], "assistant", ASSISTANT_NAME, reply, 0, app_name=APP_NAME, **history_options)
+        sync_local_memory_message(ev["token"], "assistant", ASSISTANT_NAME, reply, namespace=namespace, **provider_options)
 
 
 class Handler(BaseHTTPRequestHandler):

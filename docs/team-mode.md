@@ -136,7 +136,13 @@ The inspected router accepts these forms. Replace `ASSIGNMENT_ID` with the ident
 | `/team forget-instruction example-release INSTRUCTION_ID` | Remove this scoped standing preference from future worker construction. |
 | `/team schedule example-release daily release review` | Explain that recurrence is disabled; never creates a job. |
 
-Automatic natural-language routing applies only when the authenticated profile/actor/room has exactly one project grant. The current heuristic requires the word `release` plus `review`, `research`, `announce`, or `announcement` (case-insensitive). A leading lowercase `@ROLE` also selects one role on that unambiguous route. With multiple project grants, use an explicit `/team PROJECT …` request. Merely mentioning a specialist later in a message does not select it.
+Automatic routing requires exactly one project grant for the authenticated profile, actor and room. Use an immediate request such as “Review the latest release” or address a lowercase `@ROLE` at the start. The parser checks for scheduling and status language before launching specialists. This English-language heuristic is not a scheduler. For ambiguous wording or multiple projects, use `/team PROJECT …`.
+
+An accepted assignment is not a completed draft. When processing reactions are enabled, the success check requires both successful completion and a sent result receipt. Reactions are best effort; use `/team progress` to check assignment state.
+
+Instruction updates and removals store a scoped event digest in the Team SQLite database with the change. Receipts persist after replacement or removal to prevent webhook replays. Without an upstream event ID, deduplication requires identical signed body bytes.
+
+Offline retry tests cover OpenAI Python SDK clients using HTTPX and HTTPX2. A worker shares its send budget across both libraries and refuses incompatible transport hooks. These checks use synthetic transport responses, not a live model account.
 
 Revisions require a completed assignment and a role present in that assignment. They create a new assignment rather than silently replacing the old draft. Progress, results, revisions, and cancellation remain bound to the exact owner scope; administrator status is not an owner bypass.
 

@@ -17,7 +17,7 @@ Most bridge commands return deterministic information without invoking Hermes. T
 | `/memory`, `/tools` | Memory and tool configuration information; check effective user/room policy separately. |
 | `/reset`, `/new` | Remove the current scoped short-term history/working state. Not durable memory, legacy archives, or resumed native session history. The command/reply can create new history turns. |
 | `/queue` | Explain timeout and heartbeat behavior, not list jobs. |
-| `/jobs` | List permitted jobs in this room. |
+| `/jobs` | Show up to 20 newest jobs in this room, limited to your requests unless you are an administrator. |
 | `/job JOB_ID` | Inspect a permitted job and review requirement. |
 | `/cancel JOB_ID` | Request cancellation of a permitted job. Inspect state afterward; a request is not confirmed native completion. |
 | `/voice`, `/files` | Explain conditional media support; no mode switch or guarantee an upload was read. |
@@ -26,6 +26,8 @@ Most bridge commands return deterministic information without invoking Hermes. T
 | `/stop` | Deny a pending approval, not general job/process cancellation. |
 
 Client handling of slash-prefixed text varies. General helper commands accept conservative alternatives such as `!status`, `bridge status`, or the assistant name followed by `status`. Job controls use exact `/jobs`, `/job`, and `/cancel` syntax. For approvals, copy the explicit command from the current card; plain yes/no text is not the public runtime's reliable approval protocol.
+
+Use `/new`, `/reset`, `!new`, or `!reset` without arguments to reset context. Ordinary sentences beginning with “new” or “reset” stay in the conversation.
 
 ## Protected-action approvals
 

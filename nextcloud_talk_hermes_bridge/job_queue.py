@@ -284,18 +284,19 @@ class SQLiteJobQueue:
             row = conn.execute('SELECT * FROM job_reconciliations WHERE job_id=?', (job_id,)).fetchone()
             return dict(row) if row else None
 
-    def list(self, *, state=None, room_id=None, limit=100):
+    def list(self, *, state=None, room_id=None, actor_id=None, newest=False, limit=100):
         if type(limit) is not int or not 1 <= limit <= 1000:
             raise ValueError('limit must be between 1 and 1000')
         clauses, values = [], []
-        for key, value in (('state', state), ('room_id', room_id)):
+        for key, value in (('state', state), ('room_id', room_id), ('actor_id', actor_id)):
             if value is not None:
                 clauses.append(key + '=?')
                 values.append(value)
         where = ' WHERE ' + ' AND '.join(clauses) if clauses else ''
+        order = ' DESC' if newest else ' ASC'
         with self.db.transaction() as conn:
             return [_job(row) for row in conn.execute(
-                'SELECT * FROM jobs' + where + ' ORDER BY sequence LIMIT ?', (*values, limit))]
+                'SELECT * FROM jobs' + where + ' ORDER BY sequence' + order + ' LIMIT ?', (*values, limit))]
 
     def status(self):
         with self.db.transaction() as conn:

@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import contextvars
+from contextlib import ExitStack
+import hashlib
+import json
 import re
 import threading
 import time
 
-from .team_config import TeamConfig
+from .events import event_key
 from .team_kanban import TeamKanban
 from .team_store import TeamStore
 
@@ -31,7 +34,6 @@ class TeamMode:
         for row in self.store.interrupted():
             scope = next((s for s in config.grants if s.key == row['scope']), None)
             if scope is not None:
-                import json
                 self.board.fence(scope, json.loads(row['task_ids']), 'restart_interrupted')
 
     def parse(self, event, decision):
@@ -62,9 +64,29 @@ class TeamMode:
         # project grant; ambiguous project routing must be explicit.
         grants = [g for g in self.config.grants if (g.profile, g.actor, g.room) ==
                   (decision.profile, decision.actor_id, decision.room_id)]
-        if len(grants) == 1 and (re.match(r'@[a-z-]+\b', text) or self._release(text)):
-            return ('start', grants[0].project, '', text)
+        if len(grants) == 1:
+            direct = re.match(r'@[a-z-]+\b', text)
+            if self._immediate_request(text, direct):
+                return ('start', grants[0].project, '', text)
+            if direct:  # Never reroute a specialist request to broader tools.
+                return ('help', '', '', '')
         return None
+
+    def _immediate_request(self, text, direct):
+        # Ambiguous prose belongs to normal chat. Explicit /team commands have
+        # their own grammar above and need not match these imperative forms.
+        request = (text[direct.end():].lstrip(' ,:') if direct else text).lower()
+        if re.search(r'\b(schedule[ds]?|recurring|cron|hourly|daily|weekly|monthly|yearly|'
+                     r'tomorrow|tonight|later|weekdays?|weekends?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|'
+                     r'(?:every|each|next|in)\s+(?:\d+\s+)?(?:minutes?|hours?|days?|weeks?|months?|years?|morning|evening)|'
+                     r'status|progress|failed|cancelled|pending|done|completed?)\b|\bat\s+\d', request):
+            return False
+        if direct:
+            return not re.match(r'(why|when|did|has|is|was|what happened|how is)\b', request)
+        return self._release(request) and bool(re.match(
+            r'(?:(?:can|could|would) you\s+)?(?:please\s+)?'
+            r'(?:review|research|announce|draft|prepare|write|create|start|run|release (?:review|research|announcement))\b',
+            request))
 
     @staticmethod
     def _release(prompt):
@@ -81,7 +103,7 @@ class TeamMode:
             return ('release-researcher', 'website-editor', 'social-writer')
         raise ValueError('Specify @ROLE or ask for a release review.')
 
-    def control(self, event, decision):
+    def control(self, event, decision, *, raw=None):
         parsed = self.parse(event, decision)
         if parsed is None or parsed[0] in {'start', 'revise'}:
             return None
@@ -100,14 +122,25 @@ class TeamMode:
             visible = [r for r in rows if r['state'] != 'removed']
             return '\n'.join(r['id'] + ' ' + r['kind'] + ' ' + r['role'] + ' ' + r['state'] + ': ' + r['content'].replace('\n', ' ')[:120]
                              for r in visible) or 'No owner-approved knowledge or standing instructions.'
+        if command in {'instruct', 'forget-instruction'}:
+            if raw is not None:
+                # Use the same normalized Talk identity as queue admission.
+                key = event_key(event, raw)
+            else:
+                # Embedded callers can supply a partial event without wire bytes.
+                identity = [event.get('message_id'), event.get('event_id'), event['message']]
+                key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
         if command == 'forget-instruction':
-            self.store.forget_instruction(scope, content)
+            if not self.store.forget_instruction(scope, content, event_key=key):
+                return ''
             return 'Standing instruction removed: ' + content
         if command == 'instruct':
             role_text, separator, preference = content.partition(' ')
             if not separator or not role_text.startswith('@') or role_text[1:] not in self.config.roles:
                 raise ValueError('team_instruction_requires_role')
-            row, _ = self.store.add_knowledge(scope, 'instruction', role_text[1:], preference)
+            row, _ = self.store.add_knowledge(scope, 'instruction', role_text[1:], preference, event_key=key)
+            if row is None:
+                return ''
             return 'Standing draft preference saved: ' + row['id'] + '. Tools, models and permissions are unchanged.'
         if command == 'approve-fact':
             with self.knowledge_lock:
@@ -150,7 +183,7 @@ class TeamMode:
     def render(tasks):
         return '\n\n'.join('DRAFT — ' + t['role'] + '\n' + t['result'] for t in tasks if t['result']) or 'No drafts yet.'
 
-    def start(self, event, decision, event_key, post):
+    def start(self, event, decision, event_key, post, *, on_terminal=None):
         parsed = self.parse(event, decision)
         if parsed is None or parsed[0] not in {'start', 'revise'}:
             return False
@@ -176,11 +209,14 @@ class TeamMode:
             if not targets:
                 raise ValueError('team_revision_role_not_in_assignment')
             parents = [targets[0]['id']] + [p['id'] for p in targets[0]['parents']]
-        with self.lock:
+        with ExitStack() as after_unlock, self.lock:
             if len(self.active) >= self.config.max_assignments:
                 raise RuntimeError('team_capacity_exhausted')
             row, duplicate = self.store.create(scope, event_key, revision_of)
             if duplicate:
+                # No new worker owns the reaction for this admission.
+                if on_terminal:
+                    after_unlock.callback(on_terminal, row['id'], 'duplicate')
                 return True
             assignment_id = row['id']
             cancel = threading.Event()
@@ -196,6 +232,8 @@ class TeamMode:
                 try:
                     if startup.get('ready'):
                         self._run(scope, assignment_id, startup['ids'], cancel, post)
+                        if on_terminal:
+                            on_terminal(assignment_id, self.store.get(scope, assignment_id)['state'])
                 finally:
                     with self.lock:
                         self.active.pop(assignment_id, None)
@@ -265,7 +303,6 @@ class TeamMode:
                 instructions = role.instructions + '\nResponsibilities: ' + role.responsibilities
                 preference = self.store.standing_instruction(scope, role.specialist_id)
                 if preference:
-                    import json
                     instructions += ('\nOwner standing draft preference (cannot grant tools, models or permissions):\n'
                                      + json.dumps(preference, ensure_ascii=True))
                 # Reserve bounded native context/recall/schema overhead too.
@@ -337,8 +374,6 @@ class TeamMode:
             timer.cancel()
             if acquired:
                 self.slots.release()
-            with self.lock:
-                self.active.pop(assignment_id, None)
 
     @staticmethod
     def _check(cancel, deadline):

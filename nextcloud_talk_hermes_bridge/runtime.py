@@ -74,7 +74,9 @@ def send_parts(message, key, send, *, ledger=None, job_id=None, reference_id='')
                 raise ExecutionUncertain('part_already_reserved')
         try:
             result = send(part, reference)
-            if not result.get('ok'):
+            if (not isinstance(result, dict) or result.get('ok') is not True
+                    or result.get('unconfirmed')
+                    or ('post_status' in result and result['post_status'] not in (200, 201))):
                 raise ExecutionUncertain('post_unconfirmed')
             if multipart and ledger is not None:
                 ledger.mark_delivery_sent(child, remote_id=result.get('message_id'))
@@ -227,6 +229,9 @@ class BridgeRuntime:
             return {"accepted": True, "control": True}
         raw_actor = event.get("actor_id", "")
         control_actor = raw_actor if raw_actor in self.approvals.admin_actor_ids else actor
+        normalized = dict(event)
+        if normalized.get("event_kind", "message") == "message" and normalized.get("message_id"):
+            normalized["event_id"] = "message:" + str(normalized["message_id"])
         # Control responses must not sit behind the very job awaiting approval.
         if event.get("event_kind", "message") == "message":
             control_text = event.get("message", "")
@@ -238,11 +243,12 @@ class BridgeRuntime:
                 return {"accepted": True, "control": True}
             if self.team is not None:
                 try:
-                    team_control = self.team.control(event, decision)
+                    team_control = self.team.control(normalized, decision, raw=raw)
                 except (PermissionError, ValueError, RuntimeError):
                     team_control = "Team request denied or invalid; check the project, assignment and operator grant."
                 if team_control is not None:
-                    self.adapter.post(room, team_control, event.get("message_id", 0))
+                    if team_control:  # An already applied instruction needs no second acknowledgement.
+                        self.adapter.post(room, team_control, event.get("message_id", 0))
                     return {"accepted": True, "control": True}
             control = self._job_command(event, decision)
             if control is not None:
@@ -253,9 +259,6 @@ class BridgeRuntime:
                 room, control_actor, str(event.get("reaction_message_id", "")), event.get("reaction", "")
             ):
                 return {"accepted": True, "control": True}
-        normalized = dict(event)
-        if normalized.get("event_kind", "message") == "message" and normalized.get("message_id"):
-            normalized["event_id"] = "message:" + str(normalized["message_id"])
         key = event_key(normalized, raw)
         scope = self.env.get("TALK_INSTANCE_ID") or getattr(self.adapter, "APP_ID", "hermes_talk_bridge")
         key = hashlib.sha256(json.dumps([scope, key], separators=(",", ":")).encode()).hexdigest()
@@ -275,10 +278,9 @@ class BridgeRuntime:
         if command not in {"/jobs", "/job", "/cancel"}:
             return None
         if command == "/jobs":
-            rows = self.queue.list(room_id=decision.room_id, limit=100)
-            rows = [row for row in rows if row is not None
-                    and (row.get("actor_id") == decision.actor_id or decision.is_admin)]
-            return "Jobs: " + (", ".join(row["id"] + "=" + row["state"] for row in rows[-20:]) or "none")
+            rows = self.queue.list(room_id=decision.room_id, newest=True, limit=20,
+                                   actor_id=None if decision.is_admin else decision.actor_id)
+            return "Jobs: " + (", ".join(row["id"] + "=" + row["state"] for row in rows) or "none")
         job_id = argument.strip()
         job = self.queue.get(job_id) if job_id else None
         if (not job or job.get("room_id") != decision.room_id
@@ -310,6 +312,24 @@ class BridgeRuntime:
                             and message_id > 0 and event.get('event_kind', 'message') == 'message')
         acknowledged = False
         completed = False
+        detached = False
+
+        def finish_team(assignment_id, state):
+            # The admission job can already be settled; its cancellation token
+            # is no longer meaningful. Trust the specialist and its own receipt.
+            try:
+                if not callable(reaction) or self.policy.evaluate(event) != decision:
+                    return
+                reaction(decision.room_id, message_id, '👀', remove=True)
+                if state == 'done':
+                    receipt = self.queue.get_delivery('reply:team:' + assignment_id + ':result')
+                    if receipt and receipt['state'] == 'sent':
+                        reaction(decision.room_id, message_id, '✅')
+                elif state in {'failed', 'needs_review'}:
+                    reaction(decision.room_id, message_id, '❌')
+            except Exception:  # Decorative failures must never replay a specialist.
+                pass
+
         try:
             if progress_enabled and not cancellation.is_set():
                 try:
@@ -318,18 +338,19 @@ class BridgeRuntime:
                     pass
             if self.team is not None:
                 try:
-                    started = self.team.start(event, decision, job["id"], self._team_post(event, decision))
+                    started = self.team.start(event, decision, job["id"], self._team_post(event, decision),
+                                              on_terminal=finish_team if acknowledged else None)
                 except (PermissionError, ValueError, RuntimeError):
                     self.adapter.post(decision.room_id, "Team request denied or failed; check operator configuration and /team progress.", event.get("message_id", 0))
                     return {"ok": False, "team": True}
                 if started:
-                    completed = True
+                    detached = True
                     return {"ok": True, "team": True}
             self.adapter.handle(event)
             completed = True
             return {"ok": True}
         finally:
-            if acknowledged:
+            if acknowledged and not detached:
                 try:
                     reaction(decision.room_id, message_id, '👀', remove=True)
                     if not cancellation.is_set():

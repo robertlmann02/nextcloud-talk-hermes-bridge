@@ -369,9 +369,10 @@ print(json.dumps({'provider_source':provider_source(cls),'memory_lifecycle':'pas
     print(result.stdout)
 
 
-def test_complete_wire_payload_budget_before_send(tmp_path, monkeypatch):
+@pytest.mark.parametrize('backend', ['httpx', 'httpx2'])
+def test_complete_wire_payload_budget_before_send(tmp_path, monkeypatch, backend):
     import json
-    httpx = pytest.importorskip('httpx')
+    httpx = pytest.importorskip(backend)
     from nextcloud_talk_hermes_bridge.team_worker import NativeWireBudget, bounded_agent_class
     from nextcloud_talk_hermes_bridge.team_native import worker_token_reservation
     monkeypatch.setenv('HERMES_HOME', str(tmp_path))
@@ -493,11 +494,23 @@ print(json.dumps({'baseline_wire_attempts': probe(False), 'bounded_wire_attempts
     print(result.stdout)
 
 
-@pytest.mark.parametrize('scenario', ['sdk-retry', 'auxiliary', 'responses-cap', '5xx-probe'])
-def test_hidden_provider_send_paths_are_gated(tmp_path, monkeypatch, scenario):
+@pytest.mark.parametrize('scenario,backend', [
+    ('sdk-retry', 'httpx'), ('sdk-retry', 'sdk-default'),
+    *((scenario, backend) for scenario in ('auxiliary', 'responses-cap', '5xx-probe', 'async')
+      for backend in ('httpx', 'httpx2')),
+])
+def test_hidden_provider_send_paths_are_gated(tmp_path, monkeypatch, scenario, backend):
     import json
     from types import SimpleNamespace
-    httpx = pytest.importorskip('httpx')
+    if backend == 'sdk-default':
+        openai = pytest.importorskip('openai')
+        # Use the SDK default client class even when both backends exist.
+        client_class = openai.DefaultHttpxClient
+        httpx, = (sys.modules[name] for name in ('httpx', 'httpx2')
+                  if name in sys.modules and issubclass(client_class, sys.modules[name].Client))
+    else:
+        httpx = pytest.importorskip(backend)
+        client_class = httpx.Client
     from nextcloud_talk_hermes_bridge.team_worker import NativeWireBudget, bounded_agent_class
     monkeypatch.setenv('HERMES_HOME', str(tmp_path))
     budget = NativeWireBudget(WorkerRequest('owner', 'reviewer', 'short', 'short', max_turns=3, max_tokens=64))
@@ -509,10 +522,12 @@ def test_hidden_provider_send_paths_are_gated(tmp_path, monkeypatch, scenario):
     seen = []
     def wire(request):
         seen.append(json.loads(request.content))
+        assert request.read() == b''.join(request.stream)
+        assert int(request.headers['content-length']) == len(request.content)
         if scenario == 'sdk-retry':
             raise httpx.ConnectError('fixture disconnect', request=request)
         return httpx.Response(500 if scenario == '5xx-probe' else 200, json={'ok': True})
-    client = httpx.Client(transport=httpx.MockTransport(wire))
+    client = client_class(transport=httpx.MockTransport(wire))
     response = SimpleNamespace(usage={'input_tokens': 1, 'output_tokens': 1})
     def send():
         client.post(agent.base_url + ('/responses' if scenario == 'responses-cap' else '/chat/completions'),
@@ -523,20 +538,36 @@ def test_hidden_provider_send_paths_are_gated(tmp_path, monkeypatch, scenario):
             client.post(agent.base_url + '/chat/completions',
                 json={'model': 'fixture', 'messages': [], 'max_tokens': 64})
         return response
+    original_async = httpx.AsyncClient._send_single_request
     with budget.installed():
-        if scenario == 'auxiliary':
+        if scenario == 'async':
+            import asyncio
+            async def send_async():
+                async with httpx.AsyncClient(transport=httpx.MockTransport(wire)) as auxiliary:
+                    await auxiliary.post(agent.base_url + '/chat/completions',
+                        json={'model': 'fixture', 'messages': [], 'max_tokens': 64})
+            with pytest.raises(RuntimeError, match='wire/token budget'):
+                agent._bounded_provider_call(lambda: asyncio.run(send_async()))
+            assert not seen and budget.calls == 0 and agent._specialist_usage_missing
+        elif scenario == 'auxiliary':
             with pytest.raises(RuntimeError, match='wire/token budget'):
                 send()  # warmer/auxiliary outside a metered native call
             assert not seen and budget.calls == 0
         elif scenario == 'sdk-retry':
             openai = pytest.importorskip('openai')
-            sdk = openai.OpenAI(api_key='fixture-not-real', base_url=agent.base_url, http_client=client, max_retries=2)
-            with pytest.raises(openai.APIConnectionError):
-                agent._bounded_provider_call(lambda: sdk.chat.completions.create(
-                    model='fixture', messages=[], max_tokens=64))
-            assert len(seen) == budget.calls == 1
+            with openai.OpenAI(api_key='fixture-not-real', base_url=agent.base_url,
+                               http_client=client, max_retries=2) as sdk:
+                with pytest.raises((openai.APIConnectionError, RuntimeError)) as exc:
+                    agent._bounded_provider_call(lambda: sdk.chat.completions.create(
+                        model='fixture', messages=[], max_tokens=64))
+            # SDKs may wrap the retry refusal or propagate it directly. The
+            # initial disconnect alone must never satisfy this assertion.
+            refusal = exc.value.__cause__ if isinstance(exc.value, openai.APIConnectionError) else exc.value
+            assert isinstance(refusal, RuntimeError)
+            assert str(refusal) == 'Specialist wire/token budget refused; needs_review'
+            assert len(seen) == budget.calls == agent._specialist_provider_calls == 1
+            assert budget.output_caps == [64]
             assert agent._specialist_usage_missing
-            sdk.close()
         elif scenario == 'responses-cap':
             agent._bounded_provider_call(send)
             assert seen[0]['max_output_tokens'] == 64
@@ -546,7 +577,21 @@ def test_hidden_provider_send_paths_are_gated(tmp_path, monkeypatch, scenario):
                 agent._bounded_provider_call(send)
             assert len(seen) == budget.calls == 1
             assert agent._specialist_usage_missing
+    assert httpx.AsyncClient._send_single_request is original_async
     client.close()
+
+
+def test_incompatible_httpx2_fails_closed_without_partial_patch(monkeypatch):
+    httpx = pytest.importorskip('httpx')
+    httpx2 = pytest.importorskip('httpx2')
+    from nextcloud_talk_hermes_bridge.team_worker import NativeWireBudget
+    budget = NativeWireBudget(WorkerRequest('owner', 'reviewer', 'short', 'short'))
+    original = httpx.Client._send_single_request, httpx.AsyncClient._send_single_request
+    monkeypatch.setattr(httpx2.AsyncClient, '_send_single_request', lambda self, request, extra: None)
+    with pytest.raises(RuntimeError, match='Unsupported native HTTPX'):
+        with budget.installed(retain_until_exit=True):
+            pytest.fail('incompatible transport admitted')
+    assert (httpx.Client._send_single_request, httpx.AsyncClient._send_single_request) == original
 
 
 @pytest.mark.parametrize('text', ['"\\\\\n' * 10000, '\U0001f600' * 10000, 'x' * 114476])

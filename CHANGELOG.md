@@ -3,6 +3,20 @@
 Changes are grouped by version and category. Historical entries describe the
 behavior at that version; later entries may change defaults or replace workflows.
 
+## Changes since 1.1.1
+
+### Fixed
+
+- Require explicit reset commands. Preserve comparisons, literal angle brackets, code blocks and quiet-mode answers that resemble CLI output.
+- Keep rooms usable when optional SQLite memory cannot open. Record assistant turns in bridge history and local memory only after successful delivery.
+- Stop multipart delivery on rejected or ambiguous receipts, including OCS errors inside HTTP success responses. Do not replay uncertain parts.
+- Show the newest 20 authorized jobs in the room, applying requester restrictions before the limit.
+- Distinguish immediate Team Mode requests from schedule and status messages. Persist scoped instruction-change receipts across restarts. Show success only after the specialist finishes and the result is sent.
+
+### Security
+
+- Apply one specialist request budget across HTTPX and HTTPX2, including SDK retries. Reject incompatible transport boundaries before starting work.
+
 ## 1.1.1
 
 ### Fixed

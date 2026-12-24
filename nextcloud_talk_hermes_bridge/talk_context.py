@@ -362,13 +362,20 @@ def _fts_query(query: str) -> str:
 def _db_connect() -> sqlite3.Connection | None:
     if not _memory_enabled():
         return None
-    path = _memory_db_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), timeout=10)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=10000")
-    return conn
+    conn = None
+    try:
+        path = _memory_db_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(path), timeout=10)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=10000")
+        return conn
+    except (sqlite3.Error, OSError):
+        # Optional recall only: never fall back to another profile or DB.
+        if conn is not None:
+            conn.close()
+        return None
 
 
 def _init_memory_tables(conn: sqlite3.Connection) -> None:

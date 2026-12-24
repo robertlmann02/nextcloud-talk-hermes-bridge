@@ -16,6 +16,16 @@ TEXT = 'prefix' + '🍀' * 31993 + ' \n\n  ' + 'ab' * 17000 + 'suffix'
 ROOM = 'fixture-room'
 
 
+@pytest.mark.parametrize('invalid', [{'ok': 'false'}, {'ok': 1}, {'ok': True, 'post_status': 503},
+                                    {'ok': True, 'unconfirmed': True}, {'ok': True, 'post_status': None}])
+def test_uncertain_adapter_receipt_stops_parts(invalid):
+    from nextcloud_talk_hermes_bridge.runtime import send_parts
+    send = Mock(return_value=invalid)
+    with pytest.raises(ExecutionUncertain):
+        send_parts(TEXT, 'test', send)
+    assert send.call_count == 1
+
+
 @pytest.fixture
 def bridge(monkeypatch):
     from nextcloud_talk_hermes_bridge import bridge
