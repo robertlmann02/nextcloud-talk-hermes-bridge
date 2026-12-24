@@ -50,7 +50,7 @@ jobs:
           migrations = importlib.resources.files('nextcloud_talk_hermes_bridge').joinpath('migrations')
           assert migrations.joinpath('__init__.py').read_text()
           dist = importlib.metadata.distribution('nextcloud-talk-hermes-bridge')
-          assert dist.version == '1.1.1'
+          assert dist.version == '1.1.2'
           assert not dist.requires
           print('Installed-wheel imports and plugin/migration resources verified')
           PY
@@ -64,7 +64,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: NousResearch/hermes-agent
-          ref: a428f5344f777ccafe389c79d5b09384abef1437
+          ref: a428f5344f777ccafe389c79d5b09384abef1437  # pragma: allowlist secret (public Hermes commit SHA)
           path: .test-hermes
           persist-credentials: false
       - uses: actions/setup-python@v5

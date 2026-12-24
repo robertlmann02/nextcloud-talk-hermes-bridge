@@ -3,7 +3,7 @@
 Changes are grouped by version and category. Historical entries describe the
 behavior at that version; later entries may change defaults or replace workflows.
 
-## Changes since 1.1.1
+## 1.1.2
 
 ### Fixed
 

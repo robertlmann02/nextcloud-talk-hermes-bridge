@@ -179,7 +179,7 @@ def rollback(hermes_repo: Path, backup: Path, *, dry_run: bool = True) -> Path:
 
 # Keep this in sync with plugin.yaml. Exact pin: the legacy 1.1.0 release may
 # lack native modules, so metadata alone is deliberately insufficient.
-NATIVE_PACKAGE_REQUIREMENT = "nextcloud-talk-hermes-bridge==1.1.1"
+NATIVE_PACKAGE_REQUIREMENT = "nextcloud-talk-hermes-bridge==1.1.2"
 _NATIVE_PROBE = r'''
 import ast
 import importlib.machinery
@@ -189,11 +189,11 @@ from pathlib import Path
 import sys
 
 result = {"ready": False, "interpreter": sys.executable,
-          "requirement": "nextcloud-talk-hermes-bridge==1.1.1"}
+          "requirement": "nextcloud-talk-hermes-bridge==1.1.2"}
 try:
     dist = importlib.metadata.distribution("nextcloud-talk-hermes-bridge")
     result["version"] = dist.version
-    if dist.version != "1.1.1":
+    if dist.version != "1.1.2":
         raise ValueError("incompatible_package_version")
     direct = json.loads(dist.read_text("direct_url.json") or "{}")
     if direct.get("dir_info", {}).get("editable"):
