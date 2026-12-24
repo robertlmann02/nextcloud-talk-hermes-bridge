@@ -37,6 +37,21 @@ def runtime(tmp_path, monkeypatch):
     instances[-1].close()
 
 
+@pytest.mark.parametrize('text, hint', [
+    ('Review the release every two weeks', 'one-time run'),
+    ('/team project @reviewer Check this every other week', 'one-time run'),
+    ('/team project Release review ETA?', '/team progress project'),
+    ('/team project When will the release review finish?', '/team progress project'),
+    ('Release review: how long until it finishes?', '/team progress project'),
+])
+def test_deferred_requests_are_controls(runtime, text, hint):
+    rt = runtime()
+    assert rt.accept(event(text), b'deferred').get('control')
+    assert hint in bridge.post.call_args.args[1]
+    rt.team.board.create.assert_not_called()
+    bridge.handle.assert_not_called()
+
+
 def test_instruction_receipts_survive_restart_replacement_and_removal(runtime):
     rt = runtime()
     alice, bob = rt.team.config.grants

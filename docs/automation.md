@@ -36,6 +36,8 @@ Use a unique stable delivery ID for each intended post and reuse it only for ret
 
 Successful proactive posts are recorded in bridge context and compatible memory. This does not guarantee that an actor-isolated follow-up retrieves an unscoped automation message; test the intended user/profile route. Automated output may disclose information to all readers of its destination room.
 
+For proactive bot posts, the bridge accepts HTTP 200 or 201 with a successful OCS receipt, even without a message ID. For compatibility, HTTP 201 with exactly the empty JSON object (`{}`) also confirms creation. An empty body, malformed response, HTTP 200 with `{}`, or explicit OCS failure does not confirm delivery. This rule applies to every part, including messages split at 32,000 characters. The bridge stops on the first unconfirmed part and records the full message in conversation history only after all parts are confirmed. Reconcile uncertain sends before trying again; earlier parts may already be visible.
+
 ## Native Hermes cron delivery
 
 The package includes a `nextcloud_talk` platform plugin. It requires a separately configured compatible Hermes installation and gateway. Installing plugin files does not enable the plugin, start a gateway, or create jobs.

@@ -99,8 +99,10 @@ class TeamModeBridgeTests(unittest.TestCase):
         self.assertEqual(len(self.runner.requests), 3)
 
     def test_cancel_before_final_with_actual_bridge_caller(self):
-        self.runtime.accept(event('/team project release review Sample'), b'cancel-fixture')
+        receipt = self.runtime.accept(event('/team project release review Sample'), b'cancel-fixture')
         assignment = self.assignment()
+        self.wait_for(lambda: self.runtime.queue.get(receipt['job_id'])['state'] == 'succeeded')
+        self.assertEqual(self.runtime.queue.get(receipt['job_id'])['result']['assignment_id'], assignment)
         self.assertTrue(self.runner.entered.wait(20))
         control = self.runtime.accept(event('/team cancel project ' + assignment, message_id=4), b'cancel')
         self.assertTrue(control['control'])
@@ -178,10 +180,16 @@ class TeamModeBridgeTests(unittest.TestCase):
 
     def test_invalid_team_request_never_falls_through_to_full_tools(self):
         receipt = self.runtime.accept(event('/team forbidden-project @developer draft'), b'bad-project')
-        self.wait_for(lambda: self.runtime.queue.get(receipt['job_id'])['state'] == 'succeeded')
+        self.assert_settled_rejection(receipt)
         self.normal_handle.assert_not_called()
         self.assertEqual(self.runner.requests, [])
         self.assertIn('denied', self.posts[-1][1])
+
+    def assert_settled_rejection(self, receipt):
+        self.wait_for(lambda: self.runtime.queue.get(receipt['job_id'])['state'] == 'failed')
+        row = self.runtime.queue.get(receipt['job_id'])
+        self.assertFalse(row['needs_review'])
+        self.assertEqual(row['error'], 'team_assignment_rejected')
 
     def test_whitespace_team_tokens_never_fall_through_to_full_tools(self):
         self.runner.block = False
@@ -196,7 +204,7 @@ class TeamModeBridgeTests(unittest.TestCase):
             with self.subTest(text=text):
                 receipt = self.runtime.accept(event(text, message_id=message_id), b'malformed-team')
                 if not receipt.get('control'):
-                    self.wait_for(lambda: self.runtime.queue.get(receipt['job_id'])['state'] == 'succeeded')
+                    self.assert_settled_rejection(receipt)
                 self.normal_handle.assert_not_called()
                 self.assertEqual(len(self.runner.requests), 2)
                 self.assertIn('denied', self.posts[-1][1])

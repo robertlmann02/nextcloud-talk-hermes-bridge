@@ -369,7 +369,9 @@ class BridgeExtractTests(unittest.TestCase):
             captured["timeout"] = timeout
             return FakeResponse()
 
-        with mock.patch.object(bridge.secrets, "token_hex", return_value="a" * 64), \
+        # Other test modules may have imported the bridge before load_bridge().
+        with mock.patch.object(bridge, 'NEXTCLOUD_URL', 'https://nextcloud.example.test'), \
+             mock.patch.object(bridge.secrets, "token_hex", return_value="a" * 64), \
              mock.patch.object(bridge.urllib.request, "urlopen", side_effect=fake_urlopen):
             self.assertTrue(bridge.react("room-token", 42, "👀"))
 

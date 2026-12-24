@@ -23,7 +23,7 @@ from .artifacts import ArtifactError, ArtifactPublisher, Grant, Scope
 from .approvals import ApprovalManager, safe_display
 from .config import BridgeSettings
 from .events import event_key, stable_actor, validate_event
-from .job_queue import SQLiteJobQueue, create_worker_pool, RequiredMemoryUnavailable
+from .job_queue import SQLiteJobQueue, create_worker_pool, RequiredMemoryUnavailable, TeamRejected
 from .permissions import PermissionDecision, PermissionPolicy
 from .security import SecurityError
 from .talk_client import TALK_MESSAGE_LIMIT
@@ -233,7 +233,7 @@ class BridgeRuntime:
         if normalized.get("event_kind", "message") == "message" and normalized.get("message_id"):
             normalized["event_id"] = "message:" + str(normalized["message_id"])
         # Control responses must not sit behind the very job awaiting approval.
-        if event.get("event_kind", "message") == "message":
+        if event.get("event_kind", "message") == "message" and not event.get('display_only'):
             control_text = event.get("message", "")
             parser = getattr(self.adapter, "_extract_slash_command", None)
             parsed = parser(control_text) if callable(parser) else None
@@ -299,6 +299,9 @@ class BridgeRuntime:
                               actor_id=None if decision.is_admin else decision.actor_id)
             return "Cancellation requested for " + job_id + ". Check /job " + job_id + " for confirmation."
         suffix = " (operator review required)" if job.get("needs_review") else ""
+        result = job.get('result')
+        if isinstance(result, dict) and result.get('team') and result.get('assignment_id'):
+            suffix += ' (team admission; assignment ' + result['assignment_id'] + ')'
         return "Job " + job_id + ": " + job["state"] + suffix
 
     def _execute(self, job, cancellation):
@@ -348,12 +351,15 @@ class BridgeRuntime:
                 try:
                     started = self.team.start(event, decision, job["id"], self._team_post(event, decision),
                                               on_terminal=finish_team if acknowledged else None)
-                except (PermissionError, ValueError, RuntimeError):
-                    self.adapter.post(decision.room_id, "Team request denied or failed; check operator configuration and /team progress.", event.get("message_id", 0))
-                    return {"ok": False, "team": True}
+                except TeamRejected:
+                    try:
+                        self.adapter.post(decision.room_id, "Team request denied; check the project, role and permissions.", message_id)
+                    except Exception:
+                        pass  # A failed notice cannot change a pre-execution rejection.
+                    raise
                 if started:
                     detached = True
-                    return {"ok": True, "team": True}
+                    return {"ok": True, "team": True, "assignment_id": started}
             try:
                 self.adapter.handle(event)
             except RequiredMemoryUnavailable:
@@ -424,8 +430,11 @@ class BridgeRuntime:
             card += "\nOptional explicit choice: /approve " + pending.request_id + " session"
         if "always" in pending.allowed_decisions:
             card += "\nOptional explicit choice: /approve " + pending.request_id + " always"
-        status = self.adapter.post(execution.decision.room_id, card, _message_result=result)
-        if status not in {200, 201}:
+        try:
+            status = self.adapter.post(execution.decision.room_id, card, _message_result=result)
+        except Exception:
+            status = None
+        if status not in {200, 201} or result.get('unconfirmed'):
             self.approvals.cancel_run(execution.job_id)
             return "d"
         if result.get("message_id"):

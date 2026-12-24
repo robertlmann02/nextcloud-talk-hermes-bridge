@@ -209,7 +209,15 @@ class InboundEventsTests(unittest.TestCase):
         self.assertFalse(pending['event'].is_set())
 
     def test_request_post_failure_and_room_collision_fail_closed(self):
-        with mock.patch.object(self.b, 'post', side_effect=RuntimeError('offline')), mock.patch.object(self.b.threading, 'Thread'):
+        for failure in (RuntimeError('offline'), None, 403):
+            stdin = io.StringIO()
+            with mock.patch.object(self.b, 'post', side_effect=[failure]), mock.patch.object(self.b.threading, 'Thread') as thread:
+                self.b._request_talk_approval('room-token', 42, 'protected', stdin, actor_id='users/alex')
+            self.assertEqual(stdin.getvalue(), 'd\n')
+            self.assertNotIn('room-token', self.b._PENDING_APPROVALS)
+            thread.assert_not_called()
+        # A confirmed card without a message ID still owns the text approval slot.
+        with mock.patch.object(self.b.threading, 'Thread'):
             self.b._request_talk_approval('room-token', 42, 'protected', io.StringIO(), actor_id='users/alex')
         existing = self.b._PENDING_APPROVALS['room-token']
         self.assertEqual(existing['prompt_message_id'], 0)

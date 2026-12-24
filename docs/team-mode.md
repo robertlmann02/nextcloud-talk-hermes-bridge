@@ -136,7 +136,11 @@ The inspected router accepts these forms. Replace `ASSIGNMENT_ID` with the ident
 | `/team forget-instruction example-release INSTRUCTION_ID` | Remove this scoped standing preference from future worker construction. |
 | `/team schedule example-release daily release review` | Explain that recurrence is disabled; never creates a job. |
 
-Automatic routing requires exactly one project grant for the authenticated profile, actor and room. Use an immediate request such as “Review the latest release” or address a lowercase `@ROLE` at the start. The parser checks for scheduling and status language before launching specialists. This English-language heuristic is not a scheduler. For ambiguous wording or multiple projects, use `/team PROJECT …`.
+Automatic routing requires exactly one project grant for the authenticated profile, actor and room. Use an immediate request such as “Review the latest release” or address a lowercase `@ROLE` at the start. For multiple projects, use `/team PROJECT …`.
+
+Both automatic and explicit assignments use English-language timing and progress checks. “Release review ETA?” asks for an assignment ID. “Review the release every other week” starts nothing; confirm a one-time request without the schedule to proceed. “Review the release and draft a LinkedIn status update” requests drafts, not publication.
+
+`/job JOB_ID` reports admission, not completion of the specialists’ work. A rejected assignment shows as failed. Successful admission includes the assignment ID; use `/team progress PROJECT ASSIGNMENT_ID` to check the work itself. If admission is uncertain, reconcile the assignment before resubmitting.
 
 An accepted assignment is not a completed draft. When processing reactions are enabled, the success check requires both successful completion and a sent result receipt. Reactions are best effort; use `/team progress` to check assignment state.
 

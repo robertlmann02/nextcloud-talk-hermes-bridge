@@ -10,8 +10,17 @@ import threading
 import time
 
 from .events import event_key
+from .job_queue import TeamRejected
 from .team_kanban import TeamKanban
 from .team_store import TeamStore
+
+
+class TeamPermissionDenied(TeamRejected, PermissionError):
+    """The authenticated route cannot start this assignment."""
+
+
+class InvalidAssignment(TeamRejected, ValueError):
+    """The assignment failed validation before admission."""
 
 
 class TeamMode:
@@ -37,7 +46,7 @@ class TeamMode:
                 self.board.fence(scope, json.loads(row['task_ids']), 'restart_interrupted')
 
     def parse(self, event, decision):
-        if event.get('event_kind', 'message') != 'message':
+        if event.get('event_kind', 'message') != 'message' or event.get('display_only'):
             return None
         text = event.get('message', '').strip()
         if text == '/team':
@@ -57,9 +66,10 @@ class TeamMode:
             if parts[1] == 'revise':
                 if len(parts) != 5:
                     raise ValueError('usage: /team revise PROJECT ASSIGNMENT @ROLE instructions')
-                return ('revise', parts[2], parts[3], parts[4])
+                return (self._defer(parts[4]) or 'revise', parts[2], parts[3], parts[4])
             pieces = text.split(maxsplit=2)
-            return ('start', pieces[1], '', pieces[2] if len(pieces) == 3 else '')
+            task = pieces[2] if len(pieces) == 3 else ''
+            return (self._defer(task) or 'start', pieces[1], '', task)
         # Automatic dispatch only when the authenticated route has exactly one
         # project grant; ambiguous project routing must be explicit.
         grants = [g for g in self.config.grants if (g.profile, g.actor, g.room) ==
@@ -72,14 +82,30 @@ class TeamMode:
                 return ('help', '', '', '')
         return None
 
+    @staticmethod
+    def _defer(text):
+        request = re.sub(r'^@[a-z-]+\b[ ,:]*', '', text.lower())
+        # A tool name in a comma-separated list is not a scheduling request.
+        request = re.sub(r'\b(?:terminal|file|delegation|web)\s*,\s*cron(?=,|\s*$)', 'tools', request)
+        if re.search(r'\b(?:schedul(?:e[ds]?|ing)|recurring|cron|hourly|daily|(?:bi)?weekly|monthly|yearly|'
+                     r'tomorrow|tonight|later|weekdays?|weekends?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|'
+                     r'(?:(?:every|each|next|in)\s+(?:(?:other|\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+)?|'
+                     r'(?:once|twice|\d+ times)\s+(?:a|an|per)\s+|per\s+)'
+                     r'(?:minutes?|hours?|days?|weeks?|months?|years?|morning|evening))\b|\bat\s+\d', request):
+            return 'schedule'
+        # A requested status post is a deliverable, not a status inquiry.
+        inquiry = re.sub(r'\b(?:draft|write|prepare|create)\s+(?:(?:a|an|the)\s+)?'
+                         r'(?:(?:linkedin|social media|facebook|social)\s+)?status (?:update|post)\b', '', request)
+        if re.search(r'\b(?:eta|estimated time|how long (?:until|left)|when (?:will|is|did)|'
+                     r'status|progress|fail(?:ed)?|cancelled|pending|done|completed?)\b', inquiry):
+            return 'ask-progress'
+        return None
+
     def _immediate_request(self, text, direct):
         # Ambiguous prose belongs to normal chat. Explicit /team commands have
         # their own grammar above and need not match these imperative forms.
         request = (text[direct.end():].lstrip(' ,:') if direct else text).lower()
-        if re.search(r'\b(schedule[ds]?|recurring|cron|hourly|daily|weekly|monthly|yearly|'
-                     r'tomorrow|tonight|later|weekdays?|weekends?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|'
-                     r'(?:every|each|next|in)\s+(?:\d+\s+)?(?:minutes?|hours?|days?|weeks?|months?|years?|morning|evening)|'
-                     r'status|progress|failed|cancelled|pending|done|completed?)\b|\bat\s+\d', request):
+        if self._defer(text):
             return False
         if direct:
             return not re.match(r'(why|when|did|has|is|was|what happened|how is)\b', request)
@@ -106,16 +132,13 @@ class TeamMode:
     def control(self, event, decision, *, raw=None):
         parsed = self.parse(event, decision)
         text = event['message'].strip()
-        if not text.startswith('/') and (self._release(text) or text.startswith('@')):
+        if not event.get('display_only') and not text.startswith('/') and (self._release(text) or text.startswith('@')):
             grants = [g for g in self.config.grants if (g.profile, g.actor, g.room) ==
                       (decision.profile, decision.actor_id, decision.room_id)]
             if len(grants) == 1 and (parsed is None or parsed[0] == 'help'):
-                project = grants[0].project
-                if re.search(r'\b(status|progress|fail(?:ed)?|cancelled|pending|done|completed?)\b', text, re.I):
-                    return f'Which assignment ID? Check it with /team progress {project} ID.'
-                if re.search(r'\b(schedule\w*|recurring|cron|hourly|daily|weekly|monthly|yearly|every|each|tomorrow|tonight|later|\w+day[s]?|next (?:week|month|year))\b|\bat\s+\d', text, re.I):
-                    return (f'Team recurrence is disabled. No work started. For a one-time run, '
-                            f'confirm with /team {project} followed by the task without scheduling details.')
+                reason = self._defer(text)
+                if reason:
+                    parsed = (reason, grants[0].project, '', '')
         if parsed is None or parsed[0] in {'start', 'revise'}:
             return None
         command, project, assignment_id, content = parsed
@@ -126,8 +149,11 @@ class TeamMode:
                     '/team knowledge PROJECT; /team forget-instruction PROJECT ID. '
                     'Publishing, recurring jobs and external integrations are disabled.')
         scope = self.config.scope(decision, project)
+        if command == 'ask-progress':
+            return f'Which assignment ID? Check it with /team progress {project} ID.'
         if command == 'schedule':
-            return f'Team recurrence is disabled. For a one-time run, confirm with /team {project} TASK.'
+            return (f'Team recurrence is disabled. No work started. For a one-time run, '
+                    f'confirm with /team {project} followed by the task without scheduling details.')
         if command == 'knowledge':
             rows = self.store.knowledge(scope)
             visible = [r for r in rows if r['state'] != 'removed']
@@ -193,10 +219,7 @@ class TeamMode:
     def render(tasks):
         return '\n\n'.join('DRAFT — ' + t['role'] + '\n' + t['result'] for t in tasks if t['result']) or 'No drafts yet.'
 
-    def start(self, event, decision, event_key, post, *, on_terminal=None):
-        parsed = self.parse(event, decision)
-        if parsed is None or parsed[0] not in {'start', 'revise'}:
-            return False
+    def _preflight(self, parsed, decision):
         command, project, revision_of, prompt = parsed
         scope = self.config.scope(decision, project)
         if not prompt or len(prompt) > 16000:
@@ -219,15 +242,28 @@ class TeamMode:
             if not targets:
                 raise ValueError('team_revision_role_not_in_assignment')
             parents = [targets[0]['id']] + [p['id'] for p in targets[0]['parents']]
+        return scope, roles, parents
+
+    def start(self, event, decision, event_key, post, *, on_terminal=None):
+        parsed = self.parse(event, decision)
+        if parsed is None or parsed[0] not in {'start', 'revise'}:
+            return False
+        _, project, revision_of, prompt = parsed
+        try:
+            scope, roles, parents = self._preflight(parsed, decision)
+        except PermissionError as exc:
+            raise TeamPermissionDenied(str(exc)) from exc
+        except ValueError as exc:
+            raise InvalidAssignment(str(exc)) from exc
         with ExitStack() as after_unlock, self.lock:
             if len(self.active) >= self.config.max_assignments:
-                raise RuntimeError('team_capacity_exhausted')
+                raise TeamRejected('team_capacity_exhausted')
             row, duplicate = self.store.create(scope, event_key, revision_of)
             if duplicate:
                 # No new worker owns the reaction for this admission.
                 if on_terminal:
                     after_unlock.callback(on_terminal, row['id'], 'duplicate')
-                return True
+                return row['id']
             assignment_id = row['id']
             cancel = threading.Event()
             prepared = threading.Event()
@@ -277,7 +313,7 @@ class TeamMode:
             raise
         finally:
             prepared.set()
-        return True
+        return assignment_id
 
     def _run(self, scope, assignment_id, ids, cancel, post):
         deadline = time.monotonic() + self.config.wallclock_seconds

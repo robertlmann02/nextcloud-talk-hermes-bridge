@@ -301,8 +301,7 @@ def _positive_id(value) -> int:
 def _context_text(value, limit: int) -> str:
     if not isinstance(value, str):
         return ""
-    # Retain the stricter cleanup for untrusted actor and quoted metadata;
-    # unlike the current message, it isn't a literal user instruction.
+    # Actor and title labels are not message bodies.
     text = html.unescape(value[:limit * 8])
     text = re.sub(r"\{@[^}]+\}", "", text)
     return html.unescape(re.sub(r"<[^>]+>", "", text)).strip()[:limit]
@@ -333,7 +332,7 @@ def _reply_metadata(obj: dict) -> dict:
             metadata["in_reply_to"] = {
                 "message_id": parent_id,
                 "actor_name": _context_text(actor.get("name") or parent.get("actorDisplayName") or parent.get("actorName"), 120) or "unknown",
-                "message": _context_text(text, 1200),
+                "message": strip_msg(text[:9600])[:1200] if isinstance(text, str) else "",
             }
     thread_id = _positive_id(obj.get("threadId", obj.get("thread_id")))
     if thread_id:
@@ -477,6 +476,7 @@ def extract(payload: dict, *, enrich_media: bool = True) -> dict | None:
         file_mime = str(file_info.get("mimeType") or file_info.get("mimetype") or "")
     message_type = meta.get("messageType") or meta.get("mimeType") or file_mime or "file"
     mime_type = meta.get("mimeType", "") or file_mime
+    literal = _control_text(msg)
     msg = strip_msg(msg)
     if file_info:
         name = file_name or "uploaded file"
@@ -521,6 +521,10 @@ def extract(payload: dict, *, enrich_media: bool = True) -> dict | None:
                    "Do not claim its contents were inspected.").strip()
     if not msg:
         return None
+    # Carry provenance through the queue without storing a second message.
+    if msg != literal and (msg.startswith(('/', '!', '@')) or _extract_slash_command(msg)
+                           or _parse_approval_decision(msg) or re.search(r'\brelease\b', msg, re.I)):
+        identity['display_only'] = True
     return dict(identity, message=msg, message_id=message_id, **_reply_metadata(obj))
 
 
@@ -637,11 +641,17 @@ def _request_talk_approval(token: str, reply_to: int, prompt_text: str, stdin_pi
         result = {}
         status = post(token, _format_talk_approval_prompt(prompt_text, allow_permanent=allow_permanent),
                       reply_to, _message_result=result)
+    except Exception:
+        status = None
+    if status not in {200, 201} or result.get('unconfirmed'):
         with _PENDING_APPROVALS_LOCK:
-            if status in {200, 201}:
-                pending["prompt_message_id"] = _positive_id(result.get("message_id"))
-    except Exception as e:
-        log(f"approval prompt post failed: {e!r}")
+            if _PENDING_APPROVALS.get(key) is pending:
+                _PENDING_APPROVALS.pop(key)
+        stdin_pipe.write('d\n')
+        stdin_pipe.flush()
+        return
+    with _PENDING_APPROVALS_LOCK:
+        pending['prompt_message_id'] = _positive_id(result.get('message_id'))
 
     def waiter():
         try:
@@ -731,6 +741,11 @@ def _collect_process_with_talk_approvals(proc, token: str, reply_to: int, start:
     t_out.join(timeout=2); t_err.join(timeout=2)
     return "".join(stdout_chunks), "".join(stderr_chunks), state["background_notice_sent"], False
 
+def _control_text(message: str) -> str:
+    """Only whitespace and a leading Talk mention may precede controls."""
+    return re.sub(r'^\{@[^{}\n]+\}', '', (message or '').strip()).strip()
+
+
 def _extract_slash_command(message: str) -> tuple[str, str] | None:
     """Return (command, args) when a Talk message is a bridge command.
 
@@ -740,7 +755,7 @@ def _extract_slash_command(message: str) -> tuple[str, str] | None:
     status`) so bridge control still works when a client intercepts slash text
     before it reaches a webhook bot.
     """
-    msg = strip_msg(message or "")
+    msg = _control_text(message)
     commands = "help|status|memory|tools|reset|new|version|queue|features|voice|files|send|report|approve|deny|stop"
     assistant_alias = re.escape(ASSISTANT_NAME)
     # Never interpret an arbitrary sentence before a slash as a bot name.
@@ -772,7 +787,12 @@ def _extract_slash_command(message: str) -> tuple[str, str] | None:
 def handle_slash_command(ev: dict, namespace: str, *, context_options: dict | None = None) -> str | None:
     if ev.get("event_kind", "message") != "message":
         return None
-    parsed = _extract_slash_command(ev.get("message", ""))
+    message = ev.get('message', '')
+    parsed = None if ev.get('display_only') else _extract_slash_command(message)
+    # Preserve formatted read-only version queries from legacy clients. Never
+    # dispatch a state-changing control derived from normalized display text.
+    if not parsed and _extract_slash_command(strip_msg(message)) == ('version', ''):
+        parsed = ('version', '')
     if not parsed:
         return None
     command, args = parsed
@@ -1073,6 +1093,7 @@ def post(
     silent: bool = False,
     reference_id: str = "",
     _message_result: dict | None = None,
+    _allow_empty_created: bool = False,
 ) -> int | None:
     if _message_result is not None:
         _message_result.clear()
@@ -1130,8 +1151,8 @@ def post(
                 if len(body) > cap:
                     raise ValueError()
                 parsed = json.loads(body.decode('utf-8-sig'), object_pairs_hook=_unique_pairs)
-                if parsed == {} and _message_result is None and resp.status == 201:
-                    return resp.status  # Legacy status-only notice caller.
+                if parsed == {} and resp.status == 201 and (_message_result is None or _allow_empty_created):
+                    return resp.status  # Legacy notices and proactive parts, never approval cards.
                 ocs = parsed['ocs']
                 meta = ocs.get('meta', {})
                 data = ocs.get('data')
@@ -1253,7 +1274,7 @@ def deliver(
 def deliver_part(token, message, *, actor=None, reply_to=0, thread_title='', thread_id=0,
                  silent=False, reference_id='', _capture=True):
     receipt = {}
-    fields = {'_message_result': receipt} if _capture else {}
+    fields: dict = {'_message_result': receipt, '_allow_empty_created': True} if _capture else {}
     status = post(token, message, reply_to, thread_title=thread_title, thread_id=thread_id,
                   silent=silent, reference_id=reference_id, **fields)
     if status not in {200, 201} or receipt.get('unconfirmed'):
@@ -1336,7 +1357,8 @@ def handle(ev: dict) -> None:
             post(ev["token"], f"Talk event received: {kind}.")
         return
     log(f"message from {ev['actor_name']} token={ev['token']} id={ev['message_id']}: {ev['message'][:250]!r}")
-    approval_decision = resolve_pending_approval(ev["token"], ev["message"], actor_id=ev.get("actor_id", ""))
+    approval_decision = None if ev.get('display_only') else resolve_pending_approval(
+        ev["token"], ev["message"], actor_id=ev.get("actor_id", ""))
     if approval_decision is not None:
         label = "approved" if approval_decision != "deny" else "denied"
         post(ev["token"], f"Approval {label}: {approval_decision}.", ev["message_id"])

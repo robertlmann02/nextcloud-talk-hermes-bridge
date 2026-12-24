@@ -28,6 +28,10 @@ class QueueFull(RuntimeError):
 _SETTLED_RESULT = '{"execution":"settled"}'
 
 
+class TeamRejected(RuntimeError):
+    """A specialist request was rejected before any work was admitted."""
+
+
 class RequiredMemoryUnavailable(RuntimeError):
     """Local context setup failed before model execution."""
 
@@ -475,6 +479,8 @@ class WorkerPool:
                         self.queue.acknowledge_cancel(job['id'], worker_id=worker_id)
                         continue
                     result = self.handler(job, token)
+                except TeamRejected:
+                    self.queue.fail(job['id'], 'team_assignment_rejected', worker_id=worker_id)
                 except RequiredMemoryUnavailable:
                     self.queue.fail(job['id'], 'required_memory_unavailable', worker_id=worker_id)
                 except FinalDeliveryFailed:
