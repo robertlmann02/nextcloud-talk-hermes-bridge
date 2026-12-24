@@ -54,6 +54,45 @@ jobs:
           assert not dist.requires
           print('Installed-wheel imports and plugin/migration resources verified')
           PY
+  offline-team:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: NousResearch/hermes-agent
+          ref: a428f5344f777ccafe389c79d5b09384abef1437
+          path: .test-hermes
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exercise native handoffs, delivery and retry limits without provider credentials
+        run: |
+          runtime="$RUNNER_TEMP/hermes-source"
+          mv .test-hermes "$runtime"
+          # Use the pinned source on PYTHONPATH with only the offline adapter dependencies.
+          python -m pip install . pytest pyyaml aiohttp openai==2.54.0 httpx==0.28.1 httpx2==2.18.2 \
+            requests rich python-dotenv croniter prompt_toolkit ruamel.yaml fire psutil jinja2 \
+            tomli-w websockets ptyprocess pathspec markdown snowballstemmer
+          python -c 'from nextcloud_talk_hermes_bridge.hermes_cron_install import install; from pathlib import Path; import sys; install(Path(sys.argv[1]))' "$runtime"
+          env -i PATH="$PATH" HOME="$(mktemp -d)" HERMES_HOME="$(mktemp -d)" TMPDIR="$(mktemp -d)" \
+            HERMES_DISABLE_LAZY_INSTALLS=1 HERMES_BIN=/nonexistent/hermes-test-sentinel \
+            PYTHONPATH="$runtime:$PWD" HERMES_BUNDLED_PLUGINS="$runtime/plugins" \
+            TEAM_TEST_RUNTIME="$runtime" TEAM_TEST_PYTHON="$(command -v python)" \
+            python -m pytest -q -rs tests/test_team_mode.py tests/test_team_mode_integration.py \
+              tests/test_team_native.py tests/test_multipart_delivery.py tests/test_team_lifecycle.py \
+              --junitxml="$RUNNER_TEMP/team.xml"
+          python - "$RUNNER_TEMP/team.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).findall('.//testcase')
+          for group in ('test_team_mode_integration', 'test_native_streaming_retry_wire_regression', 'test_multipart_delivery', 'test_hidden_provider_send_paths_are_gated'):
+              selected = [c for c in cases if group in c.get('classname', '') or group in c.get('name', '')]
+              assert selected and all(c.find('skipped') is None for c in selected), group
+          PY
   security:
     runs-on: ubuntu-latest
     steps:

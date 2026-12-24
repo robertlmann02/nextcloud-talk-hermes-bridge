@@ -80,6 +80,7 @@ Provider, tool, inactivity, and delegation limits remain independent. A long req
 | `TALK_CONTEXT_INCLUDE_HISTORY` | Enabled for fresh one-shot calls, disabled when a resume session is configured. Explicit `1`/`0` overrides it. |
 | `TALK_HERMES_RESUME_SESSION` | Optional native resume ID; also accepts `HERMES_RESUME_SESSION` or `HERMES_SESSION_ID`. Do not share a session across untrusted users. |
 | `TALK_LOCAL_MEMORY_CONTEXT` | `1`; compatible SQLite message indexing and retrieval. `0` stops this bridge memory path, not other stores. |
+| `TALK_MEMORY_REQUIRED` | `0` by default. Set to `1` to stop a standard model request before execution if local memory is disabled or cannot initialize. Check `/jobs` for failure. Confirmed replies are never resent after a memory write failure. |
 | `TALK_MEMORY_NAMESPACE` | `HERMES_PROFILE`, otherwise `default`; user isolation derives separate namespace keys. |
 | `TALK_MEMORY_DB_PATH` | `$HERMES_HOME/local-memory/memory.sqlite3`, or `~/.hermes/local-memory/memory.sqlite3` if `HERMES_HOME` is unset. |
 | `TALK_MEMORY_RETRIEVAL_SCOPE` | `room`; `workspace` deliberately broadens raw retrieval within the namespace. |

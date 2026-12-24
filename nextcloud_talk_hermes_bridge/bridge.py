@@ -477,6 +477,7 @@ def extract(payload: dict, *, enrich_media: bool = True) -> dict | None:
         file_mime = str(file_info.get("mimeType") or file_info.get("mimetype") or "")
     message_type = meta.get("messageType") or meta.get("mimeType") or file_mime or "file"
     mime_type = meta.get("mimeType", "") or file_mime
+    msg = strip_msg(msg)
     if file_info:
         name = file_name or "uploaded file"
         fpath = file_path
@@ -518,7 +519,6 @@ def extract(payload: dict, *, enrich_media: bool = True) -> dict | None:
         else:
             msg = (msg + "\nThis appears to be a PDF, but no configured document backend could read it. "
                    "Do not claim its contents were inspected.").strip()
-    msg = strip_msg(msg)
     if not msg:
         return None
     return dict(identity, message=msg, message_id=message_id, **_reply_metadata(obj))
@@ -756,8 +756,16 @@ def _extract_slash_command(message: str) -> tuple[str, str] | None:
     if command in {"reset", "new"} and not prefix:
         return None
     # Only approval controls carry arguments (including bound request IDs).
-    if args and command not in {"approve", "deny", "stop"}:
-        return None
+    if args:
+        request = r'[\w-]{1,128}' if prefix else r'[0-9a-f]{32}'
+        if command == 'approve':
+            valid = rf'(?:{request}(?:\s+(?:once|session|always))?|once|session|always)'
+        elif command in {'deny', 'stop'}:
+            valid = request
+        else:
+            return None
+        if not re.fullmatch(valid, args.strip(), re.I):
+            return None
     return command, (args or "").strip()
 
 
@@ -1253,13 +1261,23 @@ def deliver_part(token, message, *, actor=None, reply_to=0, thread_title='', thr
     return {"ok": True, "status": "delivered", "room_token": token, "post_status": status, **receipt}
 
 
+def _remember_confirmed(token, message, history, namespace=None, provider=None):
+    # Delivery is irreversible. Never let a cache failure change its receipt.
+    try:
+        append_turn(token, 'assistant', ASSISTANT_NAME, message, 0, app_name=APP_NAME, **history)
+    except Exception:
+        log('history unavailable after confirmed delivery')
+    if namespace is not None:
+        try:
+            sync_local_memory_message(token, 'assistant', ASSISTANT_NAME, message,
+                                      namespace=namespace, **(provider or {}))
+        except Exception:
+            log('memory unavailable after confirmed delivery')
+
+
 def record_delivery(token, message, *, actor=None):
     namespace = os.environ.get("TALK_MEMORY_NAMESPACE", HERMES_PROFILE or "default")
-    append_turn(token, "assistant", ASSISTANT_NAME, message, 0, app_name=APP_NAME)
-    try:
-        sync_local_memory_message(token, "assistant", ASSISTANT_NAME, message, namespace=namespace)
-    except Exception as e:
-        log(f"proactive memory sync failed after successful post: {e!r}")
+    _remember_confirmed(token, message, {}, namespace)
 
 
 def _post_final(token: str, message: str, reply_to: int = 0):
@@ -1346,7 +1364,7 @@ def handle(ev: dict) -> None:
     if command_reply is not None:
         append_turn(ev["token"], "user", ev["actor_name"], ev["message"], ev["message_id"], app_name=APP_NAME, **history_options)
         if _post_final(ev["token"], command_reply, ev["message_id"]) in {200, 201}:
-            append_turn(ev["token"], "assistant", ASSISTANT_NAME, command_reply, 0, app_name=APP_NAME, **history_options)
+            _remember_confirmed(ev['token'], command_reply, history_options)
         return
     append_turn(ev["token"], "user", ev["actor_name"], ev["message"], ev["message_id"], app_name=APP_NAME, **history_options)
     sync_local_memory_message(
@@ -1389,8 +1407,7 @@ def handle(ev: dict) -> None:
         ev.get("actor_id", ""),
     )
     if _post_final(ev["token"], reply, ev["message_id"]) in {200, 201}:
-        append_turn(ev["token"], "assistant", ASSISTANT_NAME, reply, 0, app_name=APP_NAME, **history_options)
-        sync_local_memory_message(ev["token"], "assistant", ASSISTANT_NAME, reply, namespace=namespace, **provider_options)
+        _remember_confirmed(ev['token'], reply, history_options, namespace, provider_options)
 
 
 class Handler(BaseHTTPRequestHandler):

@@ -10,6 +10,10 @@ import time
 import uuid
 
 
+class InstructionReplay(Exception):
+    """A committed control has a receipt and must not execute again."""
+
+
 class TeamStore:
     def __init__(self, path: Path):
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -30,6 +34,9 @@ class TeamStore:
             state TEXT NOT NULL, external_id TEXT NOT NULL DEFAULT '', created REAL NOT NULL)''')
         self.db.execute('''CREATE TABLE IF NOT EXISTS instruction_events (
             scope TEXT NOT NULL, event_key TEXT NOT NULL, PRIMARY KEY(scope,event_key))''')
+        self.db.execute('''CREATE TABLE IF NOT EXISTS instruction_results (
+            scope TEXT NOT NULL, event_key TEXT NOT NULL, outcome TEXT NOT NULL,
+            PRIMARY KEY(scope,event_key))''')
         # A crashed approval cannot be silently replayed into provider storage.
         self.db.execute("UPDATE owner_knowledge SET state='needs_review' WHERE state='pending'")
         self.db.commit()
@@ -45,16 +52,27 @@ class TeamStore:
         return self.db.execute('INSERT OR IGNORE INTO instruction_events VALUES (?,?)',
                                (scope.key, event_key)).rowcount == 1
 
+    def _instruction_result(self, scope, event_key, outcome=None):
+        if not event_key:
+            return
+        if outcome is None:
+            row = self.db.execute('SELECT outcome FROM instruction_results WHERE scope=? AND event_key=?',
+                                  (scope.key, event_key)).fetchone()
+            raise InstructionReplay(row[0] if row else 'Already processed')
+        self.db.execute('INSERT INTO instruction_results VALUES (?,?,?)', (scope.key, event_key, outcome))
+
     def add_knowledge(self, scope, kind, role, content, *, event_key=None):
         if kind not in {'fact', 'instruction'} or not isinstance(content, str) or not content.strip() or len(content) > (8000 if kind == 'fact' else 2000):
             raise ValueError('team_knowledge_size_or_kind')
         with self.lock, self.db:
             if kind == 'instruction' and event_key and not self._claim_instruction(scope, event_key):
-                return None, True
+                self._instruction_result(scope, event_key)
             rows = self.knowledge(scope)
             old = next((r for r in rows if (r['kind'], r['role'], r['content']) == (kind, role, content)
                         and r['state'] != 'removed'), None)
             if old:
+                if kind == 'instruction':
+                    self._instruction_result(scope, event_key, old['id'])
                 return old, True
             remaining = [r for r in rows if r['state'] != 'removed'
                          and not (kind == 'instruction' and r['kind'] == 'instruction' and r['role'] == role)]
@@ -68,6 +86,8 @@ class TeamStore:
             state = 'pending' if kind == 'fact' else 'active'
             self.db.execute('INSERT INTO owner_knowledge(id,scope,actor,kind,role,content,state,created) VALUES(?,?,?,?,?,?,?,?)',
                             (key, scope.key, scope.actor, kind, role, content, state, time.time()))
+            if kind == 'instruction':
+                self._instruction_result(scope, event_key, key)
             return next(r for r in self.knowledge(scope) if r['id'] == key), False
 
     def finish_fact(self, scope, key, external_id=''):
@@ -80,11 +100,12 @@ class TeamStore:
     def forget_instruction(self, scope, key, *, event_key=None):
         with self.lock, self.db:
             if event_key and not self._claim_instruction(scope, event_key):
-                return False
+                self._instruction_result(scope, event_key)
             cursor = self.db.execute("UPDATE owner_knowledge SET state='removed' WHERE scope=? AND id=? AND kind='instruction'",
                                     (scope.key, key))
             if cursor.rowcount != 1:
                 raise PermissionError('team_knowledge_not_found_or_denied')
+            self._instruction_result(scope, event_key, key)
             return True
 
     def standing_instruction(self, scope, role):

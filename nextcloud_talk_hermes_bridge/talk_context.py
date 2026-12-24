@@ -9,6 +9,8 @@ import json
 import os
 import re
 import sqlite3
+import logging
+from .job_queue import RequiredMemoryUnavailable
 import time
 from pathlib import Path
 import uuid
@@ -359,8 +361,16 @@ def _fts_query(query: str) -> str:
     return " AND ".join(f'{t}*' for t in terms) if terms else '""'
 
 
+def _memory_failure():
+    logging.getLogger(__name__).warning('Local memory unavailable')
+    if os.environ.get('TALK_MEMORY_REQUIRED', '0').lower() in {'1', 'true', 'yes', 'on'}:
+        raise RequiredMemoryUnavailable('required_memory_unavailable') from None
+
+
 def _db_connect() -> sqlite3.Connection | None:
     if not _memory_enabled():
+        if os.environ.get('TALK_MEMORY_REQUIRED', '0').lower() in {'1', 'true', 'yes', 'on'}:
+            _memory_failure()
         return None
     conn = None
     try:
@@ -375,6 +385,7 @@ def _db_connect() -> sqlite3.Connection | None:
         # Optional recall only: never fall back to another profile or DB.
         if conn is not None:
             conn.close()
+        _memory_failure()
         return None
 
 
@@ -435,7 +446,7 @@ def sync_local_memory_message(token: str, role: str, actor: str, message: str, n
         )
         conn.commit()
     except Exception:
-        pass
+        _memory_failure()
     finally:
         conn.close()
 
@@ -560,6 +571,7 @@ def build_local_memory_context(query: str, token: str = "", namespace: str | Non
                 parts.extend(["", *block])
         return bounded_text("\n".join(parts), MAX_PACKET_CHARS, int(os.environ.get("TALK_CONTEXT_MAX_TOKENS", "9000"))) if len(parts) > 3 else ""
     except Exception:
+        _memory_failure()
         return ""
     finally:
         conn.close()

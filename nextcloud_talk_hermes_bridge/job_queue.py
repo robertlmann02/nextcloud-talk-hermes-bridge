@@ -28,6 +28,10 @@ class QueueFull(RuntimeError):
 _SETTLED_RESULT = '{"execution":"settled"}'
 
 
+class RequiredMemoryUnavailable(RuntimeError):
+    """Local context setup failed before model execution."""
+
+
 class FinalDeliveryFailed(RuntimeError):
     """Execution is settled; only final delivery requires review. Never retry."""
 
@@ -471,6 +475,8 @@ class WorkerPool:
                         self.queue.acknowledge_cancel(job['id'], worker_id=worker_id)
                         continue
                     result = self.handler(job, token)
+                except RequiredMemoryUnavailable:
+                    self.queue.fail(job['id'], 'required_memory_unavailable', worker_id=worker_id)
                 except FinalDeliveryFailed:
                     self.queue.fail_final_delivery(job['id'], worker_id)
                 except Exception:

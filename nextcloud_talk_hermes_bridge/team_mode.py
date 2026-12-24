@@ -105,6 +105,17 @@ class TeamMode:
 
     def control(self, event, decision, *, raw=None):
         parsed = self.parse(event, decision)
+        text = event['message'].strip()
+        if not text.startswith('/') and (self._release(text) or text.startswith('@')):
+            grants = [g for g in self.config.grants if (g.profile, g.actor, g.room) ==
+                      (decision.profile, decision.actor_id, decision.room_id)]
+            if len(grants) == 1 and (parsed is None or parsed[0] == 'help'):
+                project = grants[0].project
+                if re.search(r'\b(status|progress|fail(?:ed)?|cancelled|pending|done|completed?)\b', text, re.I):
+                    return f'Which assignment ID? Check it with /team progress {project} ID.'
+                if re.search(r'\b(schedule\w*|recurring|cron|hourly|daily|weekly|monthly|yearly|every|each|tomorrow|tonight|later|\w+day[s]?|next (?:week|month|year))\b|\bat\s+\d', text, re.I):
+                    return (f'Team recurrence is disabled. No work started. For a one-time run, '
+                            f'confirm with /team {project} followed by the task without scheduling details.')
         if parsed is None or parsed[0] in {'start', 'revise'}:
             return None
         command, project, assignment_id, content = parsed
@@ -116,7 +127,7 @@ class TeamMode:
                     'Publishing, recurring jobs and external integrations are disabled.')
         scope = self.config.scope(decision, project)
         if command == 'schedule':
-            return 'Team recurrence is disabled: no scoped native Cron approval, sealed execution or delivery adapter is connected.'
+            return f'Team recurrence is disabled. For a one-time run, confirm with /team {project} TASK.'
         if command == 'knowledge':
             rows = self.store.knowledge(scope)
             visible = [r for r in rows if r['state'] != 'removed']
@@ -131,16 +142,15 @@ class TeamMode:
                 identity = [event.get('message_id'), event.get('event_id'), event['message']]
                 key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
         if command == 'forget-instruction':
-            if not self.store.forget_instruction(scope, content, event_key=key):
-                return ''
+            self.store.forget_instruction(scope, content, event_key=key)
+            event['instruction_outcome'] = content
             return 'Standing instruction removed: ' + content
         if command == 'instruct':
             role_text, separator, preference = content.partition(' ')
             if not separator or not role_text.startswith('@') or role_text[1:] not in self.config.roles:
                 raise ValueError('team_instruction_requires_role')
             row, _ = self.store.add_knowledge(scope, 'instruction', role_text[1:], preference, event_key=key)
-            if row is None:
-                return ''
+            event['instruction_outcome'] = row['id']
             return 'Standing draft preference saved: ' + row['id'] + '. Tools, models and permissions are unchanged.'
         if command == 'approve-fact':
             with self.knowledge_lock:

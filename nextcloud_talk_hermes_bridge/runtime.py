@@ -23,7 +23,7 @@ from .artifacts import ArtifactError, ArtifactPublisher, Grant, Scope
 from .approvals import ApprovalManager, safe_display
 from .config import BridgeSettings
 from .events import event_key, stable_actor, validate_event
-from .job_queue import SQLiteJobQueue, create_worker_pool
+from .job_queue import SQLiteJobQueue, create_worker_pool, RequiredMemoryUnavailable
 from .permissions import PermissionDecision, PermissionPolicy
 from .security import SecurityError
 from .talk_client import TALK_MESSAGE_LIMIT
@@ -242,13 +242,21 @@ class BridgeRuntime:
             if self.approvals.resolve_text(room, control_actor, control_text):
                 return {"accepted": True, "control": True}
             if self.team is not None:
+                from .team_store import InstructionReplay
+                control_event = dict(normalized)
+                control_event.pop('instruction_outcome', None)
                 try:
-                    team_control = self.team.control(normalized, decision, raw=raw)
+                    team_control = self.team.control(control_event, decision, raw=raw)
+                except InstructionReplay as replay:
+                    return {'accepted': True, 'control': True, 'duplicate': True, 'outcome': replay.args[0]}
                 except (PermissionError, ValueError, RuntimeError):
                     team_control = "Team request denied or invalid; check the project, assignment and operator grant."
                 if team_control is not None:
-                    if team_control:  # An already applied instruction needs no second acknowledgement.
+                    if team_control:
                         self.adapter.post(room, team_control, event.get("message_id", 0))
+                    if 'instruction_outcome' in control_event:
+                        return {'accepted': True, 'control': True, 'duplicate': False,
+                                'outcome': control_event['instruction_outcome']}
                     return {"accepted": True, "control": True}
             control = self._job_command(event, decision)
             if control is not None:
@@ -346,7 +354,14 @@ class BridgeRuntime:
                 if started:
                     detached = True
                     return {"ok": True, "team": True}
-            self.adapter.handle(event)
+            try:
+                self.adapter.handle(event)
+            except RequiredMemoryUnavailable:
+                try:
+                    self.adapter.post(decision.room_id, 'Required memory unavailable. Request not started.', message_id)
+                except Exception:
+                    pass  # A failed notice cannot turn a preflight error into uncertain execution.
+                raise
             completed = True
             return {"ok": True}
         finally:
