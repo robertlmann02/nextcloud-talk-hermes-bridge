@@ -154,7 +154,7 @@ class InstallerUpgradeTests(unittest.TestCase):
         import tomllib
         root = Path(__file__).resolve().parents[1]
         meta = tomllib.loads((root / "pyproject.toml").read_text())
-        self.assertEqual(meta["project"]["version"], "1.1.3")
+        self.assertEqual(meta["project"]["version"], "1.1.4")
         self.assertIn("plugin.yaml", meta["tool"]["setuptools"]["package-data"]["hermes_plugins.nextcloud_talk"])
         self.assertIn("COPY hermes_plugins", (root / "Dockerfile").read_text())
 

@@ -3,6 +3,12 @@
 Changes are grouped by version and category. Historical entries describe the
 behavior at that version; later entries may change defaults or replace workflows.
 
+## 1.1.4
+
+- Talk CLI runs now deliver only the completed answer. Background work continues without status posts or completion banners.
+- Ignore tool events and terminal previews, keep approval prompts separate, and reject incomplete or ambiguous results. Requires Hermes CLI support for `--format stream-json`.
+- New sample configurations disable receipt reactions; existing explicit reaction settings remain opt-in.
+
 ## 1.1.3
 
 ### Fixed

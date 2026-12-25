@@ -42,7 +42,7 @@ from .logging_config import configure_logging, configure_private_content_logging
 
 APP_NAME = os.environ.get("TALK_BRIDGE_APP_NAME", "nextcloud-talk-hermes-bridge")
 APP_ID = os.environ.get("APP_ID", "hermes_talk_bridge")
-APP_VERSION = os.environ.get("APP_VERSION", "1.1.3")
+APP_VERSION = os.environ.get("APP_VERSION", "1.1.4")
 SECRET = os.environ.get("TALK_BOT_SECRET") or os.environ.get("APP_SECRET") or ""
 DELIVER_SECRET = os.environ.get("TALK_DELIVER_SECRET") or os.environ.get("HERMES_TALK_DELIVER_SECRET") or ""
 NEXTCLOUD_URL = os.environ.get("NEXTCLOUD_URL", "http://nextcloud.local").rstrip("/")
@@ -831,7 +831,7 @@ def handle_slash_command(ev: dict, namespace: str, *, context_options: dict | No
         return (
             "Talk bridge features: signed webhook intake; explicit parent/thread context; stable user identity; "
             "text commands; optional received reactions; conditional voice transcription and image resolution; "
-            "authenticated proactive /deliver; background heartbeats.\n"
+            "authenticated proactive /deliver; final-only answers.\n"
             f"Protected-action prompts configured: {APPROVAL_PROMPTS}. "
             "Reaction approval requires the actual prompt message ID and its initiating actor (or an explicit administrator). "
             "Only 👍/✅ (once), 🔁 (session), and 👎/❌/🛑 (deny) additions are recognized. "
@@ -891,9 +891,8 @@ def handle_slash_command(ev: dict, namespace: str, *, context_options: dict | No
         return f"{ASSISTANT_NAME} is running {APP_ID} version {APP_VERSION}."
     if command == "queue":
         return (
-            "Long-running Talk tasks are handled by the bridge background/heartbeat flow. "
-            f"Current soft timeout: {SOFT_TIMEOUT}s; hard timeout: {HARD_TIMEOUT}s; heartbeat: {HEARTBEAT_INTERVAL}s. "
-            "Send the task normally; I will acknowledge it and keep working until it finishes or reaches the hard timeout."
+            f"Long-running tasks continue silently until completion or the {HARD_TIMEOUT}s limit. "
+            "Approvals and questions that need your input still appear."
         )
     return None
 
@@ -1049,16 +1048,11 @@ def ask(message: str, actor: str, context_packet: str = "", token: str = "", rep
         scratch_dir=scratch, max_turns=int(MAX_TURNS), skills=SKILLS,
         resume_session=RESUME_SESSION, yolo=ENABLE_YOLO and not APPROVAL_PROMPTS,
         accept_hooks=ACCEPT_HOOKS, soft_timeout=SOFT_TIMEOUT, hard_timeout=HARD_TIMEOUT,
-        heartbeat_interval=HEARTBEAT_INTERVAL, output_limit=settings.output_max_chars,
+        heartbeat_interval=HEARTBEAT_INTERVAL, structured=True, output_limit=settings.output_max_chars,
     )
     approval = (lambda request: execution.runtime.request_approval(request, execution)) if execution and APPROVAL_PROMPTS else None
-    def progress(kind, elapsed):
-        if token:
-            notice = ("This is taking longer than normal; I am continuing in background mode."
-                      if kind == "background" else "Still working in Nextcloud Talk background mode.")
-            post(token, notice, reply_to)
     result = client.run(prompt, cancel_event=execution.cancellation if execution else None,
-                        approval_callback=approval, progress_callback=progress if token else None)
+                        approval_callback=approval, progress_callback=None)
     if getattr(result, "needs_review", False):
         if execution:
             raise ExecutionUncertain("native_execution_settlement_unconfirmed")
@@ -1075,13 +1069,13 @@ def ask(message: str, actor: str, context_packet: str = "", token: str = "", rep
         if execution:
             raise ExecutionUncertain("hermes_execution_failed")
         return "I hit an internal Hermes bridge error while answering. Check private diagnostics."
-    # HermesClient always uses --quiet. Even complete CLI examples are data.
-    reply = clean(result.stdout, quiet=True)
+    from .talk_final import final_text
+    reply = final_text(result.stdout, message)
     if not reply:
         if execution:
             raise ExecutionUncertain("empty_hermes_result")
         return "I did not get a usable response. Try again in a minute."
-    return ("Finished the Nextcloud Talk background run:\n\n" + reply) if result.background_notice_sent else reply
+    return reply
 
 def post(
     token: str,

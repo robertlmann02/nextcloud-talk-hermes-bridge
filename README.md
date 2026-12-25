@@ -205,3 +205,7 @@ You can support the project by sharing feedback, improving documentation, testin
 Nextcloud Talk Hermes Bridge is developed and maintained by **MannIndustries** and licensed under the [MIT License](LICENSE). Preserve Robert Mann's copyright, legitimate author and contributor attribution, and applicable upstream license notices.
 
 Thanks to the Nextcloud, Nextcloud Talk, Hermes Agent, and compatible memory-provider communities. This project is independent and is not officially affiliated with or endorsed by Nextcloud, Nous Research, Honcho, Plastic Labs, or other upstream organizations. Their names identify interoperability and attribution, not sponsorship or endorsement.
+
+## Final answers in Talk
+
+The CLI bridge now requires Hermes `--format stream-json`. It reads one successful result rather than forwarding console output. No heartbeat messages are posted while a task runs. Approval requests and failures still appear. An invalid result never falls back to raw output; check job status before retrying. For a quiet upgrade, clear `TALK_RECEIVED_REACTION` and set `TALK_PROCESSING_REACTIONS=0`. These switches do not change proactive deliveries or the native SDK transport.

@@ -80,7 +80,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(bridge, "build_nextcloud_ai_context", Mock(return_value=""))
     monkeypatch.setattr(bridge.urllib.request, "urlopen", Mock(side_effect=AssertionError("No network")))
     client = Mock()
-    client.run.return_value = HermesResult(0, "Fixture reply")
+    client.run.return_value = HermesResult(0, json.dumps(dict(type='result', exit_code=0, text='Fixture reply')))
     monkeypatch.setattr(bridge.HermesClient, "from_env", Mock(return_value=client))
     return env
 
@@ -130,7 +130,8 @@ def test_ordinary_reply_works_in_the_fixture(room):
 def test_legitimate_query_keeps_answer_and_room_available(room):
     reply = "Query: SELECT COUNT(*) FROM products;\nThe table contains 15 products."
     client = bridge.HermesClient.from_env.return_value
-    client.run.side_effect = [HermesResult(0, reply), HermesResult(0, "Second answer")]
+    client.run.side_effect = [HermesResult(0, json.dumps(dict(type='result', exit_code=0, text=text)))
+                              for text in (reply, 'Second answer')]
     first = accept(room, "Count the products")
     second = accept(room, "Continue that", 2)
     row = settle(room, first)

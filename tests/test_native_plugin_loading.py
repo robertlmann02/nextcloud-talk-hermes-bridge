@@ -107,7 +107,7 @@ def _worker(scenario):
     manager = get_plugin_manager()
     records = [x for x in manager.list_plugins() if x['name'] == 'nextcloud_talk-platform']
     assert len(records) == 1, records
-    assert records[0]['version'] == '1.1.3' and records[0]['source'] == 'bundled', records
+    assert records[0]['version'] == '1.1.4' and records[0]['source'] == 'bundled', records
     from gateway.platform_registry import platform_registry
     entry = platform_registry.get('nextcloud_talk')
     assert entry is not None and entry.trusted_inbound is False

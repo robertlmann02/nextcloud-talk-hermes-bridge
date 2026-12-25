@@ -42,8 +42,8 @@ Independent persistence and retention settings require operator review.
 ## Distribution metadata
 
 - Source: https://github.com/robertlmann02/nextcloud-talk-hermes-bridge
-- Source version and image tag declared in metadata: `1.1.3`.
-- Declared image: `ghcr.io/robertlmann02/nextcloud-talk-hermes-bridge:1.1.3`.
+- Source version and image tag declared in metadata: `1.1.4`.
+- Declared image: `ghcr.io/robertlmann02/nextcloud-talk-hermes-bridge:1.1.4`.
 - Declared Nextcloud compatibility: 30–35; validate the intended server/AppAPI/Talk combination before publication.
 - Requested AppAPI scopes: `TALK`, `TALK_BOT`, `FILES`.
 

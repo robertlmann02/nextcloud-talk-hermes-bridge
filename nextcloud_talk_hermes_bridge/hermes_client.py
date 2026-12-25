@@ -129,7 +129,7 @@ class HermesClient:
                  skills: str = "", resume_session: str = "", yolo: bool = False,
                  accept_hooks: bool = False, soft_timeout: float = 180,
                  hard_timeout: float = 86400, heartbeat_interval: float = 180,
-                 output_limit: int = 1024 * 1024, prompt_limit: int = 1024 * 1024,
+                 structured: bool = False, output_limit: int = 1024 * 1024, prompt_limit: int = 1024 * 1024,
                  terminate_grace: float = 2, drain_grace: float = 1,
                  interrupt_grace: float = 6):
         self.executable = [executable] if isinstance(executable, str) else list(executable)
@@ -148,6 +148,7 @@ class HermesClient:
         self.max_turns, self.skills, self.resume_session = max_turns, skills, resume_session
         self.yolo, self.accept_hooks = yolo, accept_hooks
         self.soft_timeout, self.hard_timeout, self.heartbeat_interval = soft_timeout, hard_timeout, heartbeat_interval
+        self.structured = structured
         self.output_limit, self.prompt_limit = output_limit, prompt_limit
         self.terminate_grace, self.drain_grace = terminate_grace, drain_grace
         self.interrupt_grace = interrupt_grace
@@ -209,13 +210,14 @@ class HermesClient:
                 t = threading.Thread(target=dispatch, args=(q, callback, is_approval), daemon=True, name="hermes-client-callback")
                 t.start()
                 workers.append(t)
-        out, err = _Tail(self.output_limit), _Tail(self.output_limit)
+        from .talk_final import ApprovalScan, ResultBuffer
+        out, err = (ResultBuffer if self.structured else _Tail)(self.output_limit), _Tail(self.output_limit)
         proc = None
         query_path = None
         selector = selectors.DefaultSelector()
         timed_out = cancelled = background = False
         diagnostic = ""
-        scan = ""
+        scan = ApprovalScan()
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
         pending_input = b""
         leader_exit = None
@@ -242,7 +244,7 @@ class HermesClient:
                 os.fchmod(handle.fileno(), 0o600)
                 handle.write(prompt)
             cmd = self.executable + ["--profile", self.profile, "chat", "--query-file", query_path,
-                                     "--oneshot", "--quiet", "--source", "tool", "--toolsets", self.toolsets,
+                                     "--oneshot", "--quiet", *(["--format", "stream-json"] if self.structured else []), "--source", "tool", "--toolsets", self.toolsets,
                                      "--max-turns", str(self.max_turns)]
             if self.skills:
                 cmd += ["--skills", self.skills]
@@ -306,11 +308,8 @@ class HermesClient:
                         continue
                     key.data.append(chunk)
                     if key.data is out:
-                        scan = (scan + decoder.decode(chunk))[-16384:]
-                        # Native prompts may omit the final newline and split markers.
-                        idx = scan.rfind("DANGEROUS COMMAND:")
-                        if idx >= 0 and re.search(r"Choice \[[^\]\r\n]{1,32}\]", scan[idx:]):
-                            text, scan = scan[idx:], ""
+                        text = scan.feed(decoder.decode(chunk))
+                        if text:
                             req = ApprovalRequest.from_prompt(text, stop, responses)
                             if approval_callback:
                                 try:

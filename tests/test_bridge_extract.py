@@ -31,7 +31,7 @@ def fixture_transport(bridge, output="Done"):
         captured["mode"] = Path(cmd[cmd.index("--query-file") + 1]).stat().st_mode & 0o777
         return original_popen(cmd, **kwargs)
     def factory(env, **kwargs):
-        kwargs["executable"] = [sys.executable, "-c", "print(" + repr(output) + ")"]
+        kwargs["executable"] = [sys.executable, "-c", "print(" + repr(__import__('json').dumps(dict(type='result', exit_code=0, text=output))) + ")"]
         kwargs["cwd"] = None
         return original_factory(env, **kwargs)
     with mock.patch.object(bridge.HermesClient, "from_env", side_effect=factory), \

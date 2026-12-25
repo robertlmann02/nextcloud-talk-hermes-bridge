@@ -49,7 +49,7 @@ class LongRequestTests(unittest.TestCase):
         results = []
         def factory(env, **kwargs):
             program = (f"import time,sys; time.sleep({delay!r}); "
-                       f"print('BACKGROUND_RESULT_MARKER'); sys.exit({returncode!r})")
+                       f"import json; print(json.dumps(dict(type='result', exit_code=0, text='BACKGROUND_RESULT_MARKER'))); sys.exit({returncode!r})")
             kwargs.update(executable=[sys.executable, "-c", program], cwd=self.root,
                           scratch_dir=self.scratch_dir,
                           interrupt_grace=.1, terminate_grace=.1)
@@ -61,6 +61,7 @@ class LongRequestTests(unittest.TestCase):
         def run(client, prompt, **kwargs):
             self.assertEqual(client.hard_timeout, 86400)
             self.assertEqual(client.scratch_dir, self.scratch_dir)
+            self.assertIsNone(kwargs["progress_callback"])
             result = original_run(client, prompt, **kwargs)
             self.assertEqual(len(query_paths), 1)
             self.assertEqual(query_paths[0].parent, self.scratch_dir)
@@ -104,7 +105,7 @@ class LongRequestTests(unittest.TestCase):
 
     def test_background_completion_drains_output_after_wait(self):
         reply, kill, result = self.run_process(delay=.15, scale=10000)
-        self.assertIn("Finished the Nextcloud Talk background run", reply)
+        self.assertEqual(reply, "BACKGROUND_RESULT_MARKER")
         self.assertIn("BACKGROUND_RESULT_MARKER", reply)
         self.assertTrue(result.background_notice_sent)
         self.assertGreater(result.metadata["stdout_bytes"], 0)

@@ -133,7 +133,7 @@ def test_actual_installed_wheel_resolves_without_checkout_or_pythonpath(wheel_en
     with patch.dict(os.environ, env, clear=True):
         report = installer.native_dependency_readiness(interpreters["installed"])
     assert report["ready"] is True, report
-    assert report["version"] == "1.1.3"
+    assert report["version"] == "1.1.4"
     origin = Path(report["package_origin"])
     assert origin.is_relative_to(area / "installed") and not origin.is_relative_to(ROOT)
     # Genuine import gate is separate from the passive, non-executing diagnostic.
@@ -162,7 +162,7 @@ def test_actual_installed_wheel_incompatible_payloads_fail(wheel_environments, m
         dist = next(package.parent.glob("nextcloud_talk_hermes_bridge-*.dist-info"))
         if mutation == "version":
             target = dist / "METADATA"
-            content = target.read_bytes().replace(b"Version: 1.1.3", b"Version: 9.0.0")
+            content = target.read_bytes().replace(b"Version: 1.1.4", b"Version: 9.0.0")
         elif mutation == "editable":
             target = dist / "direct_url.json"
             content = b'{"url":"file:///checkout","dir_info":{"editable":true}}'

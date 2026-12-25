@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nextcloud-talk-hermes-bridge"
-version = "1.1.3"
+version = "1.1.4"
 description = "Self-hosted AI integration connecting Nextcloud Talk with Hermes Agent, featuring persistent memory, voice transcription, document processing, scheduled automation, and interactive tool approvals."
 readme = "README.md"
 requires-python = ">=3.11"
