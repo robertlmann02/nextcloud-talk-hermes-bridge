@@ -3,7 +3,7 @@ FROM python:3.11-slim
 LABEL org.opencontainers.image.title="Nextcloud Talk Hermes Bridge" \
       org.opencontainers.image.description="Self-hosted AI integration for Nextcloud Talk and Hermes Agent, maintained by MannIndustries" \
       org.opencontainers.image.licenses="MIT" \
-      org.opencontainers.image.version="1.1.4"
+      org.opencontainers.image.version="1.1.5"
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     HERMES_YOLO=0 HERMES_ACCEPT_HOOKS=0 HERMES_TOOLSETS=web,vision TALK_LOG_CONVERSATIONS=0 \

@@ -1,7 +1,7 @@
 name: nextcloud_talk-platform
 label: Nextcloud Talk
 kind: platform
-version: 1.1.4
+version: 1.1.5
 manifest_version: 2
 description: >
   Dual-mode Nextcloud Talk integration. Default legacy mode registers
@@ -15,7 +15,7 @@ author: Nextcloud Talk Hermes Bridge contributors
 # Copying this directory alone does NOT install the sibling bridge package.
 # An older 1.1.0 wheel may lack native modules: run the separate readiness check.
 python_dependencies:
-  - nextcloud-talk-hermes-bridge==1.1.4
+  - nextcloud-talk-hermes-bridge==1.1.5
 # A flat requires_env list cannot express per-mode requirements. Validate the
 # selected mode in the adapter; do not block native mode on legacy credentials.
 requires_env: []

@@ -61,7 +61,15 @@ class LongRequestTests(unittest.TestCase):
         def run(client, prompt, **kwargs):
             self.assertEqual(client.hard_timeout, 86400)
             self.assertEqual(client.scratch_dir, self.scratch_dir)
-            self.assertIsNone(kwargs["progress_callback"])
+            progress = kwargs['progress_callback']
+            with mock.patch.object(self.bridge, 'post') as send:
+                progress('tool', 200)
+                send.assert_not_called()
+                progress('background', 180)
+                progress('heartbeat', 360)
+                self.assertEqual(send.call_args_list, [
+                    mock.call('fixture-room', f'Still working on your request. {m} minutes elapsed.', 0)
+                    for m in (3, 6)])
             result = original_run(client, prompt, **kwargs)
             self.assertEqual(len(query_paths), 1)
             self.assertEqual(query_paths[0].parent, self.scratch_dir)

@@ -3,6 +3,11 @@
 Changes are grouped by version and category. Historical entries describe the
 behavior at that version; later entries may change defaults or replace workflows.
 
+## 1.1.5
+
+- Restore three-minute progress notices for long CLI requests without forwarding tool output or adding an immediate text acknowledgment. Set `TALK_PROGRESS_NOTICES=0` to disable notices.
+- Enable processing and completion reactions in the sample configuration. Existing reaction preferences are unchanged.
+
 ## 1.1.4
 
 - Talk CLI runs now deliver only the completed answer. Background work continues without status posts or completion banners.

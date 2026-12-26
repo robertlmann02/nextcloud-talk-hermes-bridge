@@ -57,7 +57,7 @@ class DistributionMetadataTests(unittest.TestCase):
 
     def test_version_is_consistent_without_editorial_bump(self):
         version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
-        self.assertEqual(version, "1.1.4")
+        self.assertEqual(version, "1.1.5")
         info = ET.parse(ROOT / "appinfo/info.xml").getroot()
         self.assertEqual(info.findtext("version"), version)
         self.assertEqual(info.findtext("external-app/docker-install/image-tag"), version)

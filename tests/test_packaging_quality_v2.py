@@ -17,7 +17,7 @@ class PackagingQualityTests(unittest.TestCase):
 
     def test_versions_agree(self):
         version = self.project['project']['version']
-        self.assertEqual(version, '1.1.4')
+        self.assertEqual(version, '1.1.5')
         self.assertEqual(self.info.findtext('version'), version)
         self.assertEqual(self.info.findtext('external-app/docker-install/image-tag'), version)
         self.assertIn(f'org.opencontainers.image.version="{version}"', (ROOT / 'Dockerfile').read_text())

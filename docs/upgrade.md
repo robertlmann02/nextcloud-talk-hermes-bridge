@@ -3,7 +3,7 @@
 [Back to README](../README.md) · [Installation](installation.md) · [Privacy](privacy.md)
 
 This administrator guide covers upgrading the default bridge from 1.0.13 to
-1.1.4 while preserving configuration, history and external memory stores. An
+1.1.5 while preserving configuration, history and external memory stores. An
 upgrade does not opt into the experimental native gateway adapter; that separate
 path requires the [native dependency and configuration gates](native-installation.md).
 

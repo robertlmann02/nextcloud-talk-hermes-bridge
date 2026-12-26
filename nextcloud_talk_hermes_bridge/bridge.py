@@ -42,7 +42,7 @@ from .logging_config import configure_logging, configure_private_content_logging
 
 APP_NAME = os.environ.get("TALK_BRIDGE_APP_NAME", "nextcloud-talk-hermes-bridge")
 APP_ID = os.environ.get("APP_ID", "hermes_talk_bridge")
-APP_VERSION = os.environ.get("APP_VERSION", "1.1.4")
+APP_VERSION = os.environ.get("APP_VERSION", "1.1.5")
 SECRET = os.environ.get("TALK_BOT_SECRET") or os.environ.get("APP_SECRET") or ""
 DELIVER_SECRET = os.environ.get("TALK_DELIVER_SECRET") or os.environ.get("HERMES_TALK_DELIVER_SECRET") or ""
 NEXTCLOUD_URL = os.environ.get("NEXTCLOUD_URL", "http://nextcloud.local").rstrip("/")
@@ -891,7 +891,7 @@ def handle_slash_command(ev: dict, namespace: str, *, context_options: dict | No
         return f"{ASSISTANT_NAME} is running {APP_ID} version {APP_VERSION}."
     if command == "queue":
         return (
-            f"Long-running tasks continue silently until completion or the {HARD_TIMEOUT}s limit. "
+            f"Long-running tasks continue in the background until completion or the {HARD_TIMEOUT}s limit. "
             "Approvals and questions that need your input still appear."
         )
     return None
@@ -1051,8 +1051,16 @@ def ask(message: str, actor: str, context_packet: str = "", token: str = "", rep
         heartbeat_interval=HEARTBEAT_INTERVAL, structured=True, output_limit=settings.output_max_chars,
     )
     approval = (lambda request: execution.runtime.request_approval(request, execution)) if execution and APPROVAL_PROMPTS else None
+    def progress(kind, elapsed):
+        if not token or kind not in ('background', 'heartbeat'):
+            return
+        if execution and execution.cancellation.is_set():
+            return
+        post(token, f'Still working on your request. {int(elapsed // 60)} minutes elapsed.', reply_to)
+
+    notices = env.get('TALK_PROGRESS_NOTICES', '1').lower() in {'1', 'true', 'yes', 'on'}
     result = client.run(prompt, cancel_event=execution.cancellation if execution else None,
-                        approval_callback=approval, progress_callback=None)
+                        approval_callback=approval, progress_callback=progress if notices else None)
     if getattr(result, "needs_review", False):
         if execution:
             raise ExecutionUncertain("native_execution_settlement_unconfirmed")

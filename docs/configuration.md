@@ -65,6 +65,8 @@ Secure mode, exact user/room allowlists, and `TALK_USER_ISOLATION=1` are default
 | `TALK_OUTPUT_MAX_CHARS` | `262144` | Bounded transport capture setting; byte-oriented output tails. Long replies are sent in order in messages of up to 32,000 characters. This does not restore output already discarded by the capture limit. |
 | `TALK_BRIDGE_SOFT_TIMEOUT` | `180` | First background notice, seconds. |
 | `TALK_BRIDGE_HARD_TIMEOUT` | `86400` | Request ceiling, seconds. |
+| `TALK_PROGRESS_NOTICES` | `1` | CLI elapsed-time notices only. Disable with `0` without changing deadlines. |
+| `TALK_PROCESSING_REACTIONS` | `0` | Standard bridge processing and completion reactions. Enabled in the example. |
 | `TALK_BRIDGE_BACKGROUND_HEARTBEAT` | `180` | Subsequent progress interval, seconds. |
 
 Provider, tool, inactivity, and delegation limits remain independent. A long request ceiling does not extend an approval deadline. Cancellation requests stop local CLI execution but may not settle accepted gateway/tool work; jobs can require operator review and retain their room fence.
